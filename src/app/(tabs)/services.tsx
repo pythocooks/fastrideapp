@@ -16,13 +16,13 @@ export default function Services() {
   const { resetDraft, setDraft } = useDraft();
   const ride = (params: Record<string, string> = {}) => { resetDraft(); router.push({ pathname: '/search', params }); };
   const services: Svc[] = [
-    { title: 'Ride', sub: 'Point-to-point chauffeur', icon: 'car-sport', onPress: () => ride() },
+    { title: 'Ride', sub: 'Point-to-point chauffeur', icon: 'navigate', onPress: () => ride() },
     { title: 'Airport', sub: 'DFW, Love Field & FBOs', icon: 'airplane', onPress: () => { resetDraft(); setDraft({ dropoff: PLACES[0] }); router.push('/ride-options'); } },
     { title: 'Reserve', sub: 'Schedule pickups in advance', icon: 'calendar', onPress: () => ride({ schedule: '1' }) },
     { title: 'Hourly', sub: 'Chauffeur by the hour', icon: 'hourglass', onPress: () => router.push('/hourly') },
-    { title: 'Events', sub: 'Weddings, proms, concerts', icon: 'sparkles', onPress: () => router.push({ pathname: '/hourly', params: { vehicle: 'partybus' } }) },
+    { title: 'Events', sub: 'Weddings, proms, concerts', icon: 'sparkles', onPress: () => router.push({ pathname: '/hourly', params: { vehicle: 'escalade' } }) },
     { title: 'Corporate', sub: 'Business accounts & invoicing', icon: 'briefcase', onPress: () => router.push('/wallet') },
-    { title: 'Groups', sub: 'Sprinters, buses & coaches', icon: 'people', onPress: () => router.push({ pathname: '/hourly', params: { vehicle: 'sprinter' } }) },
+    { title: 'Escalade', sub: 'Top-tier luxury SUV', icon: 'diamond', onPress: () => router.push({ pathname: '/hourly', params: { vehicle: 'escalade' } }) },
     { title: 'Nationwide', sub: 'Worldwide via partners', icon: 'globe', onPress: () => Linking.openURL(`mailto:${brand.email}?subject=Nationwide%20quote`) },
   ];
   return (
@@ -39,7 +39,7 @@ export default function Services() {
         ))}
       </View>
 
-      <Text style={[type.heading, { marginTop: 28, marginBottom: 4 }]}>The fleet</Text>
+      <Text style={[type.heading, { marginTop: 28, marginBottom: 4 }]}>The fleet · black SUVs</Text>
       <Text style={type.caption}>Published hourly rates. 20% chauffeur gratuity applies to hourly service.</Text>
       {VEHICLES.map((v) => (
         <Pressable key={v.id} style={styles.fleet} onPress={() => router.push({ pathname: '/hourly', params: { vehicle: v.id } })}>

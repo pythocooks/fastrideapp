@@ -6,7 +6,7 @@ import { brand, colors, radius, type } from '../lib/theme';
 
 const FAQ = [
   { q: 'How are fares calculated?', a: 'Popular airport routes use Fast-Ride flat rates (for example, Downtown Dallas to DFW is $165 in a Premium SUV). Other trips are priced by distance, with a $125 minimum. Tolls, parking and airport fees may apply.' },
-  { q: 'How does hourly service work?', a: 'Book a vehicle and chauffeur by the hour. Minimums run from 4 to 8 hours depending on the vehicle, and a 20% chauffeur gratuity applies to all hourly service.' },
+  { q: 'How does hourly service work?', a: 'Book a vehicle and chauffeur by the hour. There is a 4-hour minimum, and a 20% chauffeur gratuity applies to all hourly service.' },
   { q: 'Do you track my flight?', a: 'Yes. Add your flight number when booking an airport pickup and your chauffeur will monitor arrival times.' },
   { q: 'Which airports do you serve?', a: 'DFW International, Dallas Love Field, and other commercial and private airports and FBOs across Dallas–Fort Worth.' },
   { q: 'Can I book outside Dallas–Fort Worth?', a: 'Yes. Nationwide and worldwide transportation is arranged through trusted partners. Contact us for a quote.' },

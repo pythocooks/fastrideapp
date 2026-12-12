@@ -65,7 +65,6 @@ type State = {
 const DRIVERS: Driver[] = [
   { name: 'Marcus W.', initials: 'MW', rating: 4.98, trips: 3412, years: 9, vehicle: 'Chevrolet Suburban', color: 'Black', plate: 'FRD 2214', phone: '+14699960411' },
   { name: 'Elena R.', initials: 'ER', rating: 4.97, trips: 2087, years: 6, vehicle: 'Cadillac Escalade', color: 'Black', plate: 'FRD 7781', phone: '+14699960411' },
-  { name: 'James T.', initials: 'JT', rating: 4.99, trips: 4630, years: 12, vehicle: 'Mercedes-Benz Sprinter', color: 'Obsidian Black', plate: 'FRD 5530', phone: '+14699960411' },
 ];
 
 const initial: State = {
@@ -89,7 +88,7 @@ const initial: State = {
 
 const PROMOS: Record<string, number> = { WELCOME10: 0.1, DFW15: 0.15 };
 
-const KEY = 'fastride.state.v1';
+const KEY = 'fastride.state.v2'; // v2: SUV-only fleet
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 const atHour = (ts: number, h: number, m: number) => { const d = new Date(ts); d.setHours(h, m, 0, 0); return d.getTime(); };
@@ -104,7 +103,7 @@ function seedHistory(): Trip[] {
   return [
     mk({ createdAt: atHour(now - 2 * day, 7, 40), pickup: { id: 'downtown', name: 'The Adolphus Hotel', address: '1321 Commerce St, Dallas, TX', coord: { latitude: 32.7799, longitude: -96.7995 }, zone: 'downtown-dallas' }, dropoff: { id: 'dfw', name: 'DFW International Airport', address: 'Terminal D', coord: { latitude: 32.8998, longitude: -97.0403 }, zone: 'dfw-airport' }, total: 165, lines: [{ label: 'Flat airport rate', amount: 165 }], tip: 25, rating: 5, driver: DRIVERS[0], miles: 20.9, minutes: 34 }),
     mk({ createdAt: atHour(now - 9 * day, 16, 15), vehicleId: 'escalade', pickup: { id: 'star', name: 'The Star in Frisco', address: '1 Cowboys Way, Frisco, TX', coord: { latitude: 33.1103, longitude: -96.8287 }, zone: 'frisco' }, dropoff: { id: 'dal', name: 'Dallas Love Field', address: '8008 Herb Kelleher Way', coord: { latitude: 32.8471, longitude: -96.8518 }, zone: 'love-field' }, total: 262, lines: [{ label: 'Flat airport rate', amount: 262 }], tip: 40, rating: 5, driver: DRIVERS[1], miles: 23.4, minutes: 38 }),
-    mk({ createdAt: atHour(now - 21 * day, 18, 0), kind: 'hourly', vehicleId: 'sprinter', hours: 6, total: 1188, lines: [{ label: '6 hr × $165/hr', amount: 990 }, { label: 'Chauffeur gratuity (20%)', amount: 198 }], pickup: { id: 'uptown', name: 'Uptown Dallas', address: 'McKinney Ave, Dallas, TX', coord: { latitude: 32.8007, longitude: -96.8014 } }, passengers: 10, driver: DRIVERS[2], rating: 5 }),
+    mk({ createdAt: atHour(now - 21 * day, 18, 0), kind: 'hourly', vehicleId: 'escalade', hours: 4, total: 936, lines: [{ label: '4 hr × $195/hr', amount: 780 }, { label: 'Chauffeur gratuity (20%)', amount: 156 }], pickup: { id: 'uptown', name: 'Uptown Dallas', address: 'McKinney Ave, Dallas, TX', coord: { latitude: 32.8007, longitude: -96.8014 } }, passengers: 4, driver: DRIVERS[1], rating: 5 }),
   ];
 }
 
@@ -163,7 +162,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
    */
   const simulate = useCallback(
     (trip: Trip) => {
-      const driver = DRIVERS[trip.vehicleId === 'escalade' ? 1 : trip.vehicleId === 'sprinter' ? 2 : 0];
+      const driver = DRIVERS[trip.vehicleId === 'escalade' ? 1 : 0];
       let tick = 0;
       const t = setInterval(() => {
         tick++;

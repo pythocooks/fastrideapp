@@ -28,7 +28,7 @@ export default function Activity() {
       </View>
       {list.length === 0 && (
         <View style={styles.empty}>
-          <Ionicons name={tab === 'past' ? 'car-outline' : 'calendar-outline'} size={40} color={colors.textFaint} />
+          <Ionicons name={tab === 'past' ? 'receipt-outline' : 'calendar-outline'} size={40} color={colors.textFaint} />
           <Text style={[type.bodyStrong, { marginTop: 12 }]}>{tab === 'past' ? 'No rides yet' : 'No upcoming reservations'}</Text>
           <Text style={[type.caption, { textAlign: 'center', marginTop: 4 }]}>{tab === 'past' ? 'Your completed rides and receipts appear here.' : 'Reserve a ride ahead of time and it will show up here.'}</Text>
         </View>

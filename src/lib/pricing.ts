@@ -7,7 +7,7 @@ import { Place, estimateRoute } from './places';
  * operator can change it here or serve it from a backend.
  */
 
-export type VehicleId = 'suburban' | 'escalade' | 'sprinter' | 'minibus' | 'partybus' | 'coach';
+export type VehicleId = 'suburban' | 'escalade';
 
 export type Vehicle = {
   id: VehicleId;
@@ -18,20 +18,17 @@ export type Vehicle = {
   hourlyRate: number; // USD per hour (published)
   hourlyMinimum: number; // hours (published)
   /** Multiplier on Premium SUV transfer pricing. Derived from published hourly ratios. */
-  transferFactor: number | null; // null = hourly/charter only
+  transferFactor: number;
   blurb: string;
 };
 
 export const VEHICLES: Vehicle[] = [
   { id: 'suburban', name: 'Premium SUV', model: '2025–26 Chevrolet Suburban', seats: 6, bags: 6, hourlyRate: 145, hourlyMinimum: 4, transferFactor: 1, blurb: 'Spacious, discreet, professional chauffeur' },
   { id: 'escalade', name: 'Escalade', model: '2026 Cadillac Escalade', seats: 6, bags: 5, hourlyRate: 195, hourlyMinimum: 4, transferFactor: 195 / 145, blurb: 'Top-tier luxury SUV' },
-  { id: 'sprinter', name: 'Sprinter', model: '2026 Mercedes-Benz Sprinter', seats: 14, bags: 12, hourlyRate: 165, hourlyMinimum: 6, transferFactor: 1.6, blurb: 'Executive van for teams and families' },
-  { id: 'minibus', name: 'Mini Party Bus', model: 'Mini party bus', seats: 20, bags: 10, hourlyRate: 195, hourlyMinimum: 6, transferFactor: null, blurb: 'Birthdays, proms, nights out' },
-  { id: 'partybus', name: 'Party Bus', model: 'Party bus · up to 32', seats: 32, bags: 16, hourlyRate: 250, hourlyMinimum: 6, transferFactor: null, blurb: 'Weddings, concerts, big groups' },
-  { id: 'coach', name: 'Motor Coach', model: 'Motor coach · up to 55', seats: 55, bags: 55, hourlyRate: 285, hourlyMinimum: 8, transferFactor: null, blurb: 'Corporate events and tours' },
 ];
 
-export const TRANSFER_VEHICLES = VEHICLES.filter((v) => v.transferFactor !== null);
+/** Fast-Ride's app fleet is black SUVs only. */
+export const TRANSFER_VEHICLES = VEHICLES;
 export const vehicleById = (id: VehicleId) => VEHICLES.find((v) => v.id === id)!;
 
 export const PRICING = {
@@ -72,7 +69,7 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 export function quoteTransfer(vehicle: Vehicle, from: Place, to: Place, promoPct = 0): FareQuote {
   const { miles, minutes } = estimateRoute(from.coord, to.coord);
-  const factor = vehicle.transferFactor ?? 1;
+  const factor = vehicle.transferFactor;
   const flat = flatRateFor(from, to);
   const lines: FareLine[] = [];
   let subtotal: number;

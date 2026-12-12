@@ -20,7 +20,7 @@ export default function Hourly() {
   const [vid, setVid] = useState<VehicleId>(params.vehicle ?? 'suburban');
   const v = vehicleById(vid);
   const [hours, setHours] = useState(v.hourlyMinimum);
-  const [occasion, setOccasion] = useState<string | null>(params.vehicle === 'partybus' ? 'Wedding' : null);
+  const [occasion, setOccasion] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
 
   useEffect(() => { setHours((h) => Math.max(h, v.hourlyMinimum)); }, [vid]);

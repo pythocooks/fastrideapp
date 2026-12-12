@@ -10,9 +10,9 @@ Built with **Expo SDK 58 / React Native 0.88 / Expo Router**, in TypeScript.
 | --- | --- |
 | Onboarding | Phone sign-in with an SMS code, Sign in with Apple, and a name and email for receipts |
 | Home | Map with nearby vehicles, a "Where to?" bar, **Later** scheduling, saved and recent places, suggestions, the airport flat-rate promo, and a banner while a ride is in progress |
-| Booking | Pickup and drop-off search for DFW locations, a rider count, choice of vehicle with ETA and drop-off time, prices including flat rates, a fare breakdown, flight number for airport trips, payment picker and promo codes |
+| Booking | Pickup and drop-off search for DFW locations, a rider count, choice of black SUV (Suburban or Escalade) with ETA and drop-off time, prices including flat rates, a fare breakdown, flight number for airport trips, payment picker and promo codes |
 | Reserve | Schedule a ride ahead by day and time (needs 1 hour's notice) and get a confirmation screen |
-| Hourly & events | All 6 fleet vehicles, an hours stepper that enforces each vehicle's minimum, passengers, occasion, notes, and a quote that includes the 20% gratuity |
+| Hourly & events | Suburban or Escalade, an hours stepper that enforces the 4-hour minimum, passengers, occasion, notes, and a quote that includes the 20% gratuity |
 | Live trip | Finding a chauffeur, chauffeur on the way (moving car on the map, ETA, ride PIN, plate, rating), arrived, on trip (route progress), then complete |
 | In trip | Message the chauffeur (with quick replies), call, share the trip, safety toolkit, and cancel with a confirmation |
 | After the trip | Star rating, compliment tags, tip presets or a custom tip, a receipt, emailing the receipt, and booking the same ride again |
@@ -24,11 +24,13 @@ Built with **Expo SDK 58 / React Native 0.88 / Expo Router**, in TypeScript.
 These come from **fast-ride.com/rates**:
 - Flat Premium SUV rates: Downtown Dallas ↔ DFW $165, Downtown Dallas → Love Field $95, Frisco → DFW $195, Frisco → Love Field $195
 - Minimum transportation charge: $125
-- Hourly rates: Suburban $145 (4 hr min), Escalade $195 (4 hr), Sprinter $165 (6 hr), Mini Party Bus $195 (6 hr), Party Bus $250 (6 hr), Motor Coach $285 (8 hr), plus a 20% gratuity
+- Hourly rates: Suburban $145 (4 hr min) and Escalade $195 (4 hr min), plus a 20% gratuity
+
+**Fleet in the app:** black SUVs only (Chevrolet Suburban and Cadillac Escalade). The website's Sprinter, party bus and motor coach are deliberately left out.
 
 These are **assumptions in the app**. The website doesn't publish them, so Fast-Ride should confirm or change them:
 - Distance pricing for trips without a flat rate: $55 base plus $5.25 per mile for the Premium SUV, with the $125 minimum. I tuned this to land near the published airport rates.
-- Transfer price multipliers: Escalade ×1.34 (the ratio of the hourly rates) and Sprinter ×1.6
+- Transfer price multiplier: Escalade ×1.34 (the ratio of the hourly rates)
 - `peakMultiplier` (default 1) for surge pricing
 - Test promo codes `WELCOME10` and `DFW15`
 
