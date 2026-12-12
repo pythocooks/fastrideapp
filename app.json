@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "Fast-Ride",
+    "slug": "fast-ride",
+    "scheme": "fastride",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1B191A"
+    },
+    "ios": {
+      "bundleIdentifier": "com.fastride.rider",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Fast-Ride uses your location to set your pickup point and show your chauffeur's arrival.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Fast-Ride uses your location to set your pickup point and show your chauffeur's arrival."
+        }
+      ]
+    ]
+  }
+}

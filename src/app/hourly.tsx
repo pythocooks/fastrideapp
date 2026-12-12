@@ -1,0 +1,135 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Button, Divider, Header, ListItem, Pill } from '../components/ui';
+import { VehicleArt } from '../components/VehicleArt';
+import { fmtDate, fmtTime, paymentIcon } from '../lib/format';
+import { VEHICLES, VehicleId, money, quoteHourly, vehicleById } from '../lib/pricing';
+import { useDraft, useStore } from '../lib/store';
+import { colors, radius, type } from '../lib/theme';
+
+const OCCASIONS = ['Business', 'Wedding', 'Prom', 'Concert', 'Sports', 'Night out', 'Tour'];
+
+export default function Hourly() {
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ vehicle?: VehicleId }>();
+  const { draft, setDraft } = useDraft();
+  const { requestTrip, payments, defaultPaymentId } = useStore();
+  const [vid, setVid] = useState<VehicleId>(params.vehicle ?? 'suburban');
+  const v = vehicleById(vid);
+  const [hours, setHours] = useState(v.hourlyMinimum);
+  const [occasion, setOccasion] = useState<string | null>(params.vehicle === 'partybus' ? 'Wedding' : null);
+  const [notes, setNotes] = useState('');
+
+  useEffect(() => { setHours((h) => Math.max(h, v.hourlyMinimum)); }, [vid]);
+  useEffect(() => {
+    if (!draft.scheduledAt) {
+      const d = new Date(Date.now() + 86400000); d.setHours(18, 0, 0, 0);
+      setDraft({ scheduledAt: d.getTime(), mode: 'hourly' });
+    }
+  }, []);
+  const q = quoteHourly(v, hours);
+  const pay = payments.find((p) => p.id === defaultPaymentId) ?? payments[0];
+  const pax = Math.min(draft.passengers, v.seats);
+
+  const book = () => {
+    const trip = requestTrip({
+      kind: 'hourly', pickup: draft.pickup, vehicleId: vid, hours: q.hours, total: q.total, lines: q.lines, passengers: pax,
+      notes: [occasion, notes].filter(Boolean).join(' · ') || undefined, paymentId: pay.id, scheduledAt: draft.scheduledAt ?? undefined,
+    });
+    router.replace({ pathname: '/trip/[id]', params: { id: trip.id, booked: '1' } });
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <Header title="Hourly & events" />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
+        <Text style={type.caption}>Keep a professional chauffeur and vehicle for as long as you need — meetings, multi-stop days, weddings and nights out.</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 16, marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}>
+          {VEHICLES.map((x) => (
+            <Pressable key={x.id} onPress={() => setVid(x.id)} style={[styles.veh, vid === x.id && styles.vehOn]}>
+              <VehicleArt id={x.id} width={96} />
+              <Text style={styles.vehName}>{x.name}</Text>
+              <Text style={type.caption}>{money(x.hourlyRate)}/hr · {x.seats} seats</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+        <Text style={[type.caption, { marginTop: 8 }]}>{v.model} · {v.blurb}</Text>
+
+        <View style={styles.card}>
+          <ListItem icon="location" title="Pickup" subtitle={draft.pickup.name === 'Current location' ? draft.pickup.address : draft.pickup.name} onPress={() => router.push({ pathname: '/search', params: { target: 'pickup' } })} chevron />
+          <Divider inset={52} />
+          <ListItem icon="calendar" title="Date & start time" subtitle={draft.scheduledAt ? `${fmtDate(draft.scheduledAt)} at ${fmtTime(draft.scheduledAt)}` : 'Choose'} onPress={() => router.push('/schedule')} chevron />
+          <Divider inset={52} />
+          <View style={styles.stepRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={type.bodyStrong}>Duration</Text>
+              <Text style={type.caption}>{v.hourlyMinimum} hour minimum for {v.name}</Text>
+            </View>
+            <Stepper value={hours} min={v.hourlyMinimum} max={24} onChange={setHours} suffix=" hr" />
+          </View>
+          <Divider />
+          <View style={styles.stepRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={type.bodyStrong}>Passengers</Text>
+              <Text style={type.caption}>Up to {v.seats}</Text>
+            </View>
+            <Stepper value={pax} min={1} max={v.seats} onChange={(n) => setDraft({ passengers: n })} />
+          </View>
+        </View>
+
+        <Text style={[type.heading, { marginTop: 20, marginBottom: 10 }]}>Occasion</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {OCCASIONS.map((o) => <Pill key={o} label={o} active={occasion === o} onPress={() => setOccasion(occasion === o ? null : o)} />)}
+        </View>
+        <TextInput value={notes} onChangeText={setNotes} placeholder="Itinerary, stops or special requests" placeholderTextColor={colors.textFaint} style={styles.notes} multiline />
+
+        <View style={styles.quote}>
+          {q.lines.map((l) => (
+            <View key={l.label} style={styles.line}><Text style={type.body}>{l.label}</Text><Text style={type.body}>{money(l.amount, true)}</Text></View>
+          ))}
+          <View style={[styles.line, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, marginTop: 6, paddingTop: 10 }]}>
+            <Text style={type.heading}>Estimated total</Text><Text style={type.heading}>{money(q.total, true)}</Text>
+          </View>
+          <Text style={[type.caption, { fontSize: 12, marginTop: 6 }]}>Hourly rates may vary by date, time, availability, holidays and events. Tolls, parking and airport fees may apply. Final pricing is confirmed by Fast-Ride.</Text>
+        </View>
+      </ScrollView>
+      <View style={[styles.footer, { paddingBottom: insets.bottom + 10 }]}>
+        <Pressable style={styles.pay} onPress={() => router.push('/payment')}>
+          <Ionicons name={paymentIcon(pay.kind)} size={18} color={colors.text} />
+          <Text style={{ fontWeight: '600', color: colors.text, flex: 1, marginLeft: 8 }}>{pay.label} {pay.kind === 'card' ? pay.detail : ''}</Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+        </Pressable>
+        <Button title={`Reserve ${v.name} · ${money(q.total)}`} onPress={book} disabled={!draft.scheduledAt} />
+      </View>
+    </View>
+  );
+}
+
+function Stepper({ value, min, max, onChange, suffix = '' }: { value: number; min: number; max: number; onChange: (n: number) => void; suffix?: string }) {
+  return (
+    <View style={styles.stepper}>
+      <Pressable onPress={() => onChange(Math.max(min, value - 1))} style={[styles.stepBtn, value <= min && { opacity: 0.3 }]}><Ionicons name="remove" size={18} color={colors.text} /></Pressable>
+      <Text style={styles.stepVal}>{value}{suffix}</Text>
+      <Pressable onPress={() => onChange(Math.min(max, value + 1))} style={[styles.stepBtn, value >= max && { opacity: 0.3 }]}><Ionicons name="add" size={18} color={colors.text} /></Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  veh: { width: 150, padding: 12, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 2, borderColor: 'transparent' },
+  vehOn: { borderColor: colors.ink, backgroundColor: colors.white },
+  vehName: { fontWeight: '700', fontSize: 15, marginTop: 6, color: colors.text },
+  card: { marginTop: 16, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingHorizontal: 14 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12 },
+  stepper: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: radius.pill },
+  stepBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  stepVal: { minWidth: 46, textAlign: 'center', fontWeight: '700', fontSize: 15, color: colors.text },
+  notes: { marginTop: 12, minHeight: 70, backgroundColor: colors.surface, borderRadius: radius.md, padding: 12, fontSize: 15, color: colors.text, textAlignVertical: 'top' },
+  quote: { marginTop: 18, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 16 },
+  line: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
+  footer: { paddingHorizontal: 16, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.white },
+  pay: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, marginBottom: 8 },
+});
