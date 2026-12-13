@@ -11,6 +11,10 @@ export type RideMapProps = {
   topInset?: number;
   routeProgress?: number; // 0..1 portion of route already driven
   center?: LatLng;
+  /** Road geometry from the backend; a curve is drawn when absent. */
+  route?: LatLng[];
+  /** Extra vehicles to draw (ops map). */
+  cars?: (LatLng & { heading?: number | null; id: string })[];
 };
 
 /** Gently curved route between two points until a directions API is connected. */

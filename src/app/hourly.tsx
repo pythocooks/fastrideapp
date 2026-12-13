@@ -5,8 +5,8 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Divider, Header, ListItem, Pill } from '../components/ui';
 import { VehicleArt } from '../components/VehicleArt';
-import { fmtDate, fmtTime, paymentIcon } from '../lib/format';
-import { VEHICLES, VehicleId, money, quoteHourly, vehicleById } from '../lib/pricing';
+import { fmtDate, fmtTime } from '../lib/format';
+import { FareLine, VehicleId, money } from '../lib/pricing';
 import { useDraft, useStore } from '../lib/store';
 import { colors, radius, type } from '../lib/theme';
 
@@ -16,30 +16,38 @@ export default function Hourly() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ vehicle?: VehicleId }>();
   const { draft, setDraft } = useDraft();
-  const { requestTrip, payments, defaultPaymentId } = useStore();
+  const { requestTrip, openPayment, quoteHourly, vehicles, vehicleById, user } = useStore();
   const [vid, setVid] = useState<VehicleId>(params.vehicle ?? 'suburban');
   const v = vehicleById(vid);
-  const [hours, setHours] = useState(v.hourlyMinimum);
+  const [q, setQ] = useState<{ total: number; hours: number; lines: FareLine[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [hoursRaw, setHours] = useState(v.hourlyMinimum);
+  const hours = Math.max(hoursRaw, v.hourlyMinimum);
   const [occasion, setOccasion] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
 
-  useEffect(() => { setHours((h) => Math.max(h, v.hourlyMinimum)); }, [vid]);
   useEffect(() => {
     if (!draft.scheduledAt) {
       const d = new Date(Date.now() + 86400000); d.setHours(18, 0, 0, 0);
-      setDraft({ scheduledAt: d.getTime(), mode: 'hourly' });
+      setDraft({ scheduledAt: d.getTime() });
     }
   }, []);
-  const q = quoteHourly(v, hours);
-  const pay = payments.find((p) => p.id === defaultPaymentId) ?? payments[0];
+  useEffect(() => { quoteHourly(vid, hours).then(setQ).catch((e) => setError(e.message)); }, [vid, hours]);
+  const business = draft.paymentMethod === 'business' && user?.businessAccount;
   const pax = Math.min(draft.passengers, v.seats);
 
-  const book = () => {
-    const trip = requestTrip({
-      kind: 'hourly', pickup: draft.pickup, vehicleId: vid, hours: q.hours, total: q.total, lines: q.lines, passengers: pax,
-      notes: [occasion, notes].filter(Boolean).join(' · ') || undefined, paymentId: pay.id, scheduledAt: draft.scheduledAt ?? undefined,
-    });
-    router.replace({ pathname: '/trip/[id]', params: { id: trip.id, booked: '1' } });
+  const book = async () => {
+    if (!q) return;
+    setBusy(true); setError(null);
+    try {
+      const { trip, payUrl } = await requestTrip({
+        kind: 'hourly', pickup: draft.pickup, vehicleId: vid, hours, passengers: pax,
+        notes: [occasion, notes].filter(Boolean).join(' · ') || undefined, paymentMethod: business ? 'business' : 'card', scheduledAt: draft.scheduledAt ?? undefined,
+      });
+      router.replace({ pathname: '/trip/[id]', params: { id: trip.id, booked: '1' } });
+      if (payUrl) await openPayment(payUrl, trip.id, 'fare');
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
 
   return (
@@ -48,7 +56,7 @@ export default function Hourly() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
         <Text style={type.caption}>Keep a professional chauffeur and vehicle for as long as you need — meetings, multi-stop days, weddings and nights out.</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 16, marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}>
-          {VEHICLES.map((x) => (
+          {vehicles.map((x) => (
             <Pressable key={x.id} onPress={() => setVid(x.id)} style={[styles.veh, vid === x.id && styles.vehOn]}>
               <VehicleArt id={x.id} width={96} />
               <Text style={styles.vehName}>{x.name}</Text>
@@ -87,22 +95,24 @@ export default function Hourly() {
         <TextInput value={notes} onChangeText={setNotes} placeholder="Itinerary, stops or special requests" placeholderTextColor={colors.textFaint} style={styles.notes} multiline />
 
         <View style={styles.quote}>
-          {q.lines.map((l) => (
+          {!q && <Text style={type.caption}>Getting price…</Text>}
+          {q?.lines.map((l) => (
             <View key={l.label} style={styles.line}><Text style={type.body}>{l.label}</Text><Text style={type.body}>{money(l.amount, true)}</Text></View>
           ))}
           <View style={[styles.line, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, marginTop: 6, paddingTop: 10 }]}>
-            <Text style={type.heading}>Estimated total</Text><Text style={type.heading}>{money(q.total, true)}</Text>
+            <Text style={type.heading}>Total</Text><Text style={type.heading}>{q ? money(q.total, true) : '—'}</Text>
           </View>
-          <Text style={[type.caption, { fontSize: 12, marginTop: 6 }]}>Hourly rates may vary by date, time, availability, holidays and events. Tolls, parking and airport fees may apply. Final pricing is confirmed by Fast-Ride.</Text>
+          <Text style={[type.caption, { fontSize: 12, marginTop: 6 }]}>Hourly rates may vary by date, time, availability, holidays and events. Tolls, parking and airport fees may apply. Fast-Ride assigns your chauffeur before pickup.</Text>
         </View>
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: insets.bottom + 10 }]}>
         <Pressable style={styles.pay} onPress={() => router.push('/payment')}>
-          <Ionicons name={paymentIcon(pay.kind)} size={18} color={colors.text} />
-          <Text style={{ fontWeight: '600', color: colors.text, flex: 1, marginLeft: 8 }}>{pay.label} {pay.kind === 'card' ? pay.detail : ''}</Text>
+          <Ionicons name={business ? 'briefcase' : 'card'} size={18} color={colors.text} />
+          <Text style={{ fontWeight: '600', color: colors.text, flex: 1, marginLeft: 8 }}>{business ? 'Business account' : 'Card or Apple Pay'}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
         </Pressable>
-        <Button title={`Reserve ${v.name} · ${money(q.total)}`} onPress={book} disabled={!draft.scheduledAt} />
+        {error && <Text style={{ color: colors.danger, fontWeight: '600', marginBottom: 8 }}>{error}</Text>}
+        <Button title={q ? `Reserve ${v.name} · ${money(q.total)}` : 'Getting price…'} onPress={book} disabled={!draft.scheduledAt || !q} loading={busy} />
       </View>
     </View>
   );

@@ -6,7 +6,7 @@ import { useStore } from '../lib/store';
 import { brand, colors, radius, type } from '../lib/theme';
 
 export default function Safety() {
-  const { activeTrip, trustedContacts, addTrustedContact } = useStore();
+  const { activeTrip, contacts, addContact, removeContact } = useStore();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const shareTrip = () => Share.share({ message: activeTrip?.driver ? `Follow my ${brand.name} ride: ${activeTrip.driver.name}, ${activeTrip.driver.color} ${activeTrip.driver.vehicle} (${activeTrip.driver.plate}), heading to ${activeTrip.dropoff?.name}.` : `I'm riding with ${brand.name}.` });
@@ -33,12 +33,12 @@ export default function Safety() {
 
         <SectionTitle>Trusted contacts</SectionTitle>
         <Text style={type.caption}>Quickly share trip status with these people.</Text>
-        {trustedContacts.map((c, i) => (
-          <View key={i}><ListItem icon="person-circle-outline" title={c.name} subtitle={c.phone} /><Divider inset={52} /></View>
+        {contacts.map((c) => (
+          <View key={c.id}><ListItem icon="person-circle-outline" title={c.name} subtitle={c.phone} right={<Pressable onPress={() => removeContact(c.id)} hitSlop={10} accessibilityLabel={`Remove ${c.name}`}><Ionicons name="trash-outline" size={20} color={colors.textMuted} /></Pressable>} /><Divider inset={52} /></View>
         ))}
         <TextInput value={name} onChangeText={setName} placeholder="Name" style={styles.input} placeholderTextColor={colors.textFaint} />
         <TextInput value={phone} onChangeText={setPhone} placeholder="Mobile number" keyboardType="phone-pad" style={styles.input} placeholderTextColor={colors.textFaint} />
-        <Button title="Add trusted contact" variant="secondary" icon="add" disabled={!name || phone.replace(/\D/g, '').length < 10} onPress={() => { addTrustedContact({ name, phone }); setName(''); setPhone(''); }} />
+        <Button title="Add trusted contact" variant="secondary" icon="add" disabled={!name || phone.replace(/\D/g, '').length < 10} onPress={async () => { await addContact({ name, phone }).catch(() => {}); setName(''); setPhone(''); }} />
       </ScrollView>
     </View>
   );

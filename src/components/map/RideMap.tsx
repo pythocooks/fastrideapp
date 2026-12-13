@@ -7,10 +7,10 @@ import { CarGlyph } from './CarGlyph';
 import { RideMapProps, ambientCarPositions, bearing, routePoints } from './shared';
 
 // iOS: Apple Maps via react-native-maps.
-export default function RideMap({ pickup, dropoff, driver, ambientCars, bottomInset = 0, topInset = 0, center }: RideMapProps) {
+export default function RideMap({ pickup, dropoff, driver, ambientCars, bottomInset = 0, topInset = 0, center, route: routeProp, cars: extraCars = [] }: RideMapProps) {
   const ref = useRef<MapView>(null);
   const focus = center ?? pickup ?? DEFAULT_PICKUP.coord;
-  const route = useMemo(() => (pickup && dropoff ? routePoints(pickup, dropoff) : []), [pickup, dropoff]);
+  const route = useMemo(() => (pickup && dropoff ? (routeProp?.length ? routeProp : routePoints(pickup, dropoff)) : []), [pickup, dropoff, routeProp]);
   const cars = useMemo(() => (ambientCars ? ambientCarPositions(focus) : []), [ambientCars, focus]);
 
   useEffect(() => {
@@ -48,6 +48,11 @@ export default function RideMap({ pickup, dropoff, driver, ambientCars, bottomIn
         )}
         {cars.map((c, i) => (
           <Marker key={i} coordinate={c} anchor={{ x: 0.5, y: 0.5 }} flat rotation={c.heading}>
+            <CarGlyph />
+          </Marker>
+        ))}
+        {extraCars.map((c) => (
+          <Marker key={c.id} coordinate={c} anchor={{ x: 0.5, y: 0.5 }} flat rotation={c.heading ?? 0}>
             <CarGlyph />
           </Marker>
         ))}

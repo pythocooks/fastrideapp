@@ -1,251 +1,284 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as WebBrowser from 'expo-web-browser';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
+import { ApiError, api, connectLive, tokenStore } from './api';
 import { DEFAULT_PICKUP, LatLng, Place } from './places';
-import { FareLine, VehicleId } from './pricing';
+import { FareLine, Vehicle, VehicleId } from './pricing';
 
-export type PaymentMethod = { id: string; kind: 'card' | 'apple_pay' | 'corporate' | 'cash'; label: string; detail: string };
+export type Role = 'rider' | 'driver' | 'admin';
+export type User = { id: string; name: string; email: string; phone: string; role: Role; rating: number; businessAccount: boolean; memberSince: number };
+export type DriverProfile = { vehicleId: VehicleId; vehicle: string; color: string; plate: string; years: number; trips: number; online: boolean };
 
-export type Driver = {
-  name: string;
-  initials: string;
-  rating: number;
-  trips: number;
-  years: number;
-  vehicle: string;
-  color: string;
-  plate: string;
-  phone: string;
-};
-
-export type TripStatus = 'scheduled' | 'searching' | 'assigned' | 'arrived' | 'in_progress' | 'completed' | 'canceled';
-
+export type TripStatus = 'awaiting_payment' | 'pending' | 'assigned' | 'en_route' | 'arrived' | 'in_progress' | 'completed' | 'canceled';
+export type TripDriver = { id: string; name: string; fullName?: string; initials: string; rating: number; trips: number; years: number; vehicle: string; color: string; plate: string; phone: string; location?: LatLng & { heading?: number } };
 export type Trip = {
   id: string;
   kind: 'transfer' | 'hourly';
+  status: TripStatus;
   pickup: Place;
   dropoff?: Place;
-  stops?: Place[];
   vehicleId: VehicleId;
-  total: number;
-  lines: FareLine[];
-  hours?: number;
   passengers: number;
+  hours?: number;
   flightNumber?: string;
   notes?: string;
-  paymentId: string;
-  createdAt: number;
-  scheduledAt?: number;
-  status: TripStatus;
-  driver?: Driver;
-  /** 0..1 progress of the current leg (driver → pickup, then pickup → dropoff). */
+  paymentMethod: 'card' | 'business';
+  total: number;
+  lines: FareLine[];
+  miles?: number;
+  minutes?: number;
+  route?: LatLng[];
+  promoCode?: string;
+  pin?: string;
   progress: number;
   etaMin?: number;
   rating?: number;
-  tip?: number;
-  miles?: number;
-  minutes?: number;
+  tip: number;
+  scheduledAt?: number;
+  createdAt: number;
+  requestedAt?: number;
+  assignedAt?: number;
+  completedAt?: number;
+  canceledAt?: number;
+  canceledBy?: string;
+  paid: boolean;
+  payments?: { purpose: 'fare' | 'tip'; status: string; amount: number; needsReview: boolean }[];
+  driver?: TripDriver;
+  rider?: { id: string; name: string; initials: string; rating: number; phone: string };
 };
-
-export type User = { name: string; phone: string; email: string; memberSince: number };
-
-export type Message = { id: string; from: 'me' | 'driver'; text: string; at: number };
+export type Message = { id: string; thread: string; senderId: string; senderName: string; senderRole: Role; text: string; at: number };
+export type OpsDriver = {
+  id: string; name: string; phone: string; rating: number; vehicleId: VehicleId; vehicle: string; color: string; plate: string;
+  online: boolean; simulated: boolean; connected: boolean; location: (LatLng & { heading?: number }) | null; locationAt: number | null;
+  state: 'offline' | 'available' | 'on_trip'; currentTripId: string | null; assignedCount: number;
+};
+export type Thread = { thread: string; driverId: string; driverName: string; online: boolean; last: Message | null; unread: number };
+export type Notice = { id: number; title: string; body: string; data?: any };
+export type Quote = { vehicleId: VehicleId; total: number; lines: FareLine[]; flatRate: boolean; miles: number; minutes: number };
 
 type State = {
+  ready: boolean;
   user: User | null;
-  payments: PaymentMethod[];
-  defaultPaymentId: string;
+  driver: DriverProfile | null;
+  vehicles: Vehicle[];
+  paymentsMode: 'mock' | 'sandbox' | 'production';
   saved: Place[];
-  trips: Trip[];
-  activeTripId: string | null;
+  contacts: { id: string; name: string; phone: string }[];
   promo: { code: string; pct: number } | null;
+  trips: Record<string, Trip>;
   messages: Record<string, Message[]>;
-  trustedContacts: { name: string; phone: string }[];
+  drivers: Record<string, OpsDriver>;
+  threads: Thread[];
+  notice: Notice | null;
+  live: boolean;
 };
 
-const DRIVERS: Driver[] = [
-  { name: 'Marcus W.', initials: 'MW', rating: 4.98, trips: 3412, years: 9, vehicle: 'Chevrolet Suburban', color: 'Black', plate: 'FRD 2214', phone: '+14699960411' },
-  { name: 'Elena R.', initials: 'ER', rating: 4.97, trips: 2087, years: 6, vehicle: 'Cadillac Escalade', color: 'Black', plate: 'FRD 7781', phone: '+14699960411' },
-];
-
-const initial: State = {
-  user: null,
-  payments: [
-    { id: 'pm_apple', kind: 'apple_pay', label: 'Apple Pay', detail: 'Default' },
-    { id: 'pm_visa', kind: 'card', label: 'Visa', detail: '•••• 4242' },
-    { id: 'pm_corp', kind: 'corporate', label: 'Business account', detail: 'Invoice monthly' },
-  ],
-  defaultPaymentId: 'pm_apple',
-  saved: [
-    { id: 'home', name: 'Home', address: '4512 Lemmon Ave, Dallas, TX', coord: { latitude: 32.8168, longitude: -96.8099 }, kind: 'home' },
-    { id: 'work', name: 'Work', address: '2200 Ross Ave, Dallas, TX', coord: { latitude: 32.7871, longitude: -96.7978 }, kind: 'work', zone: 'downtown-dallas' },
-  ],
-  trips: [],
-  activeTripId: null,
-  promo: null,
-  messages: {},
-  trustedContacts: [],
+const empty: State = {
+  ready: false, user: null, driver: null, vehicles: [], paymentsMode: 'mock', saved: [], contacts: [], promo: null,
+  trips: {}, messages: {}, drivers: {}, threads: [], notice: null, live: false,
 };
 
-const PROMOS: Record<string, number> = { WELCOME10: 0.1, DFW15: 0.15 };
+const SOON = 60 * 60000;
+export const isLive = (t: Trip) =>
+  ['en_route', 'arrived', 'in_progress'].includes(t.status) || (['pending', 'assigned'].includes(t.status) && (!t.scheduledAt || t.scheduledAt - Date.now() < SOON));
 
-const KEY = 'fastride.state.v2'; // v2: SUV-only fleet
-const uid = () => Math.random().toString(36).slice(2, 10);
+export const paymentReturnUrl = () => (Platform.OS === 'web' ? `${globalThis.location?.origin}/payment-complete` : 'fastride://payment-complete');
 
-const atHour = (ts: number, h: number, m: number) => { const d = new Date(ts); d.setHours(h, m, 0, 0); return d.getTime(); };
+function useStoreValue() {
+  const [s, setS] = useState<State>(empty);
+  const set = useCallback((p: Partial<State> | ((s: State) => Partial<State>)) => setS((cur) => ({ ...cur, ...(typeof p === 'function' ? p(cur) : p) })), []);
+  const paymentWaiter = useRef<{ tripId: string; purpose: 'fare' | 'tip' } | null>(null);
+  const noticeId = useRef(0);
 
-function seedHistory(): Trip[] {
-  const day = 86400000;
-  const now = Date.now();
-  const mk = (p: Partial<Trip>): Trip => ({
-    id: uid(), kind: 'transfer', passengers: 1, paymentId: 'pm_visa', progress: 1, status: 'completed',
-    pickup: DEFAULT_PICKUP, vehicleId: 'suburban', total: 165, lines: [], createdAt: now, ...p,
-  } as Trip);
-  return [
-    mk({ createdAt: atHour(now - 2 * day, 7, 40), pickup: { id: 'downtown', name: 'The Adolphus Hotel', address: '1321 Commerce St, Dallas, TX', coord: { latitude: 32.7799, longitude: -96.7995 }, zone: 'downtown-dallas' }, dropoff: { id: 'dfw', name: 'DFW International Airport', address: 'Terminal D', coord: { latitude: 32.8998, longitude: -97.0403 }, zone: 'dfw-airport' }, total: 165, lines: [{ label: 'Flat airport rate', amount: 165 }], tip: 25, rating: 5, driver: DRIVERS[0], miles: 20.9, minutes: 34 }),
-    mk({ createdAt: atHour(now - 9 * day, 16, 15), vehicleId: 'escalade', pickup: { id: 'star', name: 'The Star in Frisco', address: '1 Cowboys Way, Frisco, TX', coord: { latitude: 33.1103, longitude: -96.8287 }, zone: 'frisco' }, dropoff: { id: 'dal', name: 'Dallas Love Field', address: '8008 Herb Kelleher Way', coord: { latitude: 32.8471, longitude: -96.8518 }, zone: 'love-field' }, total: 262, lines: [{ label: 'Flat airport rate', amount: 262 }], tip: 40, rating: 5, driver: DRIVERS[1], miles: 23.4, minutes: 38 }),
-    mk({ createdAt: atHour(now - 21 * day, 18, 0), kind: 'hourly', vehicleId: 'escalade', hours: 4, total: 936, lines: [{ label: '4 hr × $195/hr', amount: 780 }, { label: 'Chauffeur gratuity (20%)', amount: 156 }], pickup: { id: 'uptown', name: 'Uptown Dallas', address: 'McKinney Ave, Dallas, TX', coord: { latitude: 32.8007, longitude: -96.8014 } }, passengers: 4, driver: DRIVERS[1], rating: 5 }),
-  ];
+  const mergeTrips = (list: Trip[]) => set((cur) => ({ trips: { ...cur.trips, ...Object.fromEntries(list.map((t) => [t.id, t])) } }));
+
+  const loadAll = useCallback(async (user: User) => {
+    const [cat, trips] = await Promise.all([api('GET', '/catalog'), api<{ trips: Trip[] }>('GET', '/trips')]);
+    const patch: Partial<State> = { vehicles: cat.vehicles, paymentsMode: cat.payments.mode, trips: Object.fromEntries(trips.trips.map((t) => [t.id, t])) };
+    if (user.role === 'rider') {
+      const [pl, ct, pr] = await Promise.all([api('GET', '/me/places'), api('GET', '/me/contacts'), api('GET', '/me/promo')]);
+      Object.assign(patch, { saved: pl.places, contacts: ct.contacts, promo: pr.promo });
+    }
+    if (user.role === 'admin') {
+      const b = await api('GET', '/admin/board');
+      const all = [...b.pending, ...b.active, ...b.scheduled, ...b.recent] as Trip[];
+      patch.trips = { ...patch.trips, ...Object.fromEntries(all.map((t) => [t.id, t])) };
+      patch.drivers = Object.fromEntries((b.drivers as OpsDriver[]).map((d) => [d.id, d]));
+    }
+    if (user.role !== 'rider') patch.threads = (await api('GET', '/threads')).threads;
+    set(patch);
+  }, [set]);
+
+  const loadMe = useCallback(async () => {
+    const me = await api<{ user: User; driver?: DriverProfile }>('GET', '/me');
+    set({ user: me.user, driver: me.driver ?? null });
+    return me.user;
+  }, [set]);
+
+  // Boot: restore session.
+  useEffect(() => {
+    (async () => {
+      const t = await tokenStore.load();
+      if (t) {
+        try { const u = await loadMe(); if (u.name) await loadAll(u); } catch (e) { if (e instanceof ApiError && e.status === 401) await tokenStore.save(null); }
+      }
+      set({ ready: true });
+    })();
+  }, []);
+
+  // Live updates while signed in.
+  useEffect(() => {
+    if (!s.user?.name) return;
+    const user = s.user;
+    let first = true;
+    return connectLive(
+      (e) => {
+        if (e.type === 'trip') {
+          if (e.trip.removed) { set((cur) => { const trips = { ...cur.trips }; delete trips[e.trip.id]; return { trips }; }); return; }
+          const t = e.trip as Trip;
+          mergeTrips([t]);
+          const w = paymentWaiter.current;
+          if (w && w.tripId === t.id && (w.purpose === 'fare' ? t.paid : true) && Platform.OS !== 'web') {
+            if (w.purpose === 'fare' && t.paid) { paymentWaiter.current = null; WebBrowser.dismissBrowser(); }
+          }
+        } else if (e.type === 'message') {
+          set((cur) => {
+            const list = cur.messages[e.thread] ?? [];
+            if (list.some((m) => m.id === e.message.id)) return {};
+            const threads = cur.threads.map((th) => (th.thread === e.thread ? { ...th, last: e.message, unread: e.message.senderId === user.id ? th.unread : th.unread + 1 } : th));
+            return { messages: { ...cur.messages, [e.thread]: [...list, e.message] }, threads };
+          });
+        } else if (e.type === 'driver') {
+          set((cur) => ({ drivers: { ...cur.drivers, [e.driver.id]: e.driver } }));
+        } else if (e.type === 'notify') {
+          set({ notice: { id: ++noticeId.current, title: e.title, body: e.body, data: e.data } });
+        }
+      },
+      () => { set({ live: true }); if (!first) loadAll(user).catch(() => {}); first = false; },
+    );
+  }, [s.user?.id, s.user?.name]);
+
+  const actions = useMemo(() => ({
+    // ----- Auth -----
+    startSignIn: (phone: string) => api<{ devAuth: boolean }>('POST', '/auth/start', { phone }),
+    verify: async (phone: string, code: string) => {
+      const r = await api<{ token: string; user: User; isNew: boolean }>('POST', '/auth/verify', { phone, code });
+      await tokenStore.save(r.token);
+      set({ user: r.user });
+      if (!r.isNew) { const u = await loadMe(); await loadAll(u); }
+      return r;
+    },
+    appleSignIn: async (identityToken: string, fullName: string, email: string) => {
+      const r = await api<{ token: string; user: User; isNew: boolean }>('POST', '/auth/apple', { identityToken, fullName, email });
+      await tokenStore.save(r.token);
+      set({ user: r.user });
+      if (!r.isNew) { const u = await loadMe(); await loadAll(u); }
+      return r;
+    },
+    updateProfile: async (p: { name?: string; email?: string; phone?: string }) => {
+      const r = await api<{ user: User }>('PATCH', '/me', p);
+      const u = await loadMe();
+      await loadAll(u);
+      return r.user;
+    },
+    signOut: async () => {
+      await api('POST', '/auth/logout').catch(() => {});
+      await tokenStore.save(null);
+      setS({ ...empty, ready: true });
+    },
+    refresh: async () => { if (s.user) { const u = await loadMe(); await loadAll(u); } },
+    dismissNotice: () => set({ notice: null }),
+    registerPushToken: (token: string) => api('POST', '/me/push-token', { token }).catch(() => {}),
+
+    // ----- Rider -----
+    searchPlaces: (q: string) => api<{ places: Place[] }>('GET', `/places?q=${encodeURIComponent(q)}`).then((r) => r.places),
+    quote: (pickup: Place, dropoff: Place) => api<{ route: { miles: number; minutes: number; points: LatLng[] }; quotes: Quote[]; promo: State['promo'] }>('POST', '/quotes', { pickup, dropoff }),
+    quoteHourly: (vehicleId: VehicleId, hours: number) => api<{ quote: { total: number; hours: number; lines: FareLine[] } }>('POST', '/quotes/hourly', { vehicleId, hours }).then((r) => r.quote),
+    requestTrip: async (body: Record<string, unknown>) => {
+      const r = await api<{ trip: Trip; payUrl?: string }>('POST', '/trips', { ...body, returnUrl: paymentReturnUrl() });
+      mergeTrips([r.trip]);
+      set({ promo: null });
+      return r;
+    },
+    /** Opens the PayAnywhere page. Resolves once the browser closes; the trip updates live when paid. */
+    openPayment: async (payUrl: string, tripId: string, purpose: 'fare' | 'tip') => {
+      paymentWaiter.current = { tripId, purpose };
+      if (Platform.OS === 'web') { globalThis.open?.(payUrl, '_blank'); return; }
+      await WebBrowser.openBrowserAsync(payUrl, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET, controlsColor: '#1B191A' });
+      paymentWaiter.current = null;
+      const t = await api<{ trip: Trip }>('GET', `/trips/${tripId}`);
+      mergeTrips([t.trip]);
+    },
+    payAgain: (tripId: string) => api<{ payUrl: string }>('POST', `/trips/${tripId}/pay`, { returnUrl: paymentReturnUrl() }),
+    cancelTrip: async (id: string) => { const r = await api<{ trip: Trip }>('POST', `/trips/${id}/cancel`); mergeTrips([r.trip]); return r.trip; },
+    rateTrip: async (id: string, rating: number, tip: number, tags: string[]) => {
+      const r = await api<{ trip: Trip; payUrl?: string }>('POST', `/trips/${id}/rate`, { rating, tip, tags, returnUrl: paymentReturnUrl() });
+      mergeTrips([r.trip]);
+      return r;
+    },
+    getTrip: async (id: string) => { const r = await api<{ trip: Trip }>('GET', `/trips/${id}`); mergeTrips([r.trip]); return r.trip; },
+    savePlace: async (p: Place) => { const r = await api<{ place: Place }>('POST', '/me/places', p); set((cur) => ({ saved: [...cur.saved, r.place] })); },
+    removePlace: async (id: string) => { await api('DELETE', `/me/places/${id}`); set((cur) => ({ saved: cur.saved.filter((p) => p.id !== id) })); },
+    addContact: async (c: { name: string; phone: string }) => { const r = await api('POST', '/me/contacts', c); set((cur) => ({ contacts: [...cur.contacts, r.contact] })); },
+    removeContact: async (id: string) => { await api('DELETE', `/me/contacts/${id}`); set((cur) => ({ contacts: cur.contacts.filter((c) => c.id !== id) })); },
+    applyPromo: async (code: string) => { const r = await api('POST', '/me/promo', { code }); set({ promo: r.promo }); return r.promo; },
+
+    // ----- Messages -----
+    loadMessages: async (thread: string) => {
+      const r = await api<{ messages: Message[] }>('GET', `/threads/${encodeURIComponent(thread)}/messages`);
+      set((cur) => ({ messages: { ...cur.messages, [thread]: r.messages }, threads: cur.threads.map((t) => (t.thread === thread ? { ...t, unread: 0 } : t)) }));
+    },
+    sendMessage: async (thread: string, text: string) => {
+      const r = await api<{ message: Message }>('POST', `/threads/${encodeURIComponent(thread)}/messages`, { text });
+      set((cur) => {
+        const list = cur.messages[thread] ?? [];
+        return list.some((m) => m.id === r.message.id) ? {} : { messages: { ...cur.messages, [thread]: [...list, r.message] } };
+      });
+    },
+    markRead: (thread: string) => {
+      api('POST', `/threads/${encodeURIComponent(thread)}/read`).catch(() => {});
+      set((cur) => ({ threads: cur.threads.map((t) => (t.thread === thread ? { ...t, unread: 0 } : t)) }));
+    },
+
+    // ----- Chauffeur -----
+    setOnline: async (online: boolean) => { await api('POST', '/driver/status', { online }); set((cur) => ({ driver: cur.driver ? { ...cur.driver, online } : cur.driver })); },
+    sendLocation: (p: LatLng & { heading?: number | null }) => api('POST', '/driver/location', p).catch(() => {}),
+    tripAction: async (id: string, action: 'en-route' | 'arrived' | 'start' | 'complete' | 'decline', body?: object) => {
+      const r = await api<{ trip?: Trip }>('POST', `/trips/${id}/${action}`, body ?? {});
+      if (r.trip) mergeTrips([r.trip]);
+      if (action === 'decline') set((cur) => { const trips = { ...cur.trips }; delete trips[id]; return { trips }; });
+      return r.trip;
+    },
+    earnings: () => api<{ today: { trips: number; fares: number; tips: number }; week: { trips: number; fares: number; tips: number }; trips: Trip[] }>('GET', '/driver/earnings'),
+
+    // ----- Ops -----
+    assign: async (tripId: string, driverId: string, force = false) => {
+      const r = await api<{ trip: Trip }>('POST', `/trips/${tripId}/assign`, { driverId, force });
+      mergeTrips([r.trip]);
+      return r.trip;
+    },
+    unassign: async (tripId: string) => { const r = await api<{ trip: Trip }>('POST', `/trips/${tripId}/unassign`); mergeTrips([r.trip]); },
+    tripEvents: (tripId: string) => api<{ events: { event: string; detail: string | null; at: number; actor: string | null }[] }>('GET', `/trips/${tripId}/events`).then((r) => r.events),
+  }), [s.user?.id, loadAll, loadMe, set]);
+
+  const derived = useMemo(() => {
+    const trips = Object.values(s.trips).sort((a, b) => (b.scheduledAt ?? b.createdAt) - (a.scheduledAt ?? a.createdAt));
+    const vehicleById = (vid: string) => s.vehicles.find((v) => v.id === vid) ?? { id: vid as VehicleId, name: vid === 'escalade' ? 'Escalade' : 'Premium SUV', model: '', seats: 6, bags: 6, hourlyRate: 0, hourlyMinimum: 4, transferFactor: 1, blurb: '' };
+    return {
+      tripList: trips,
+      activeTrip: s.user?.role === 'rider' ? trips.filter((t) => isLive(t)).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null : null,
+      vehicleById,
+    };
+  }, [s.trips, s.vehicles, s.user?.role]);
+
+  return { ...s, ...actions, ...derived };
 }
 
-type Ctx = State & {
-  ready: boolean;
-  signIn: (u: Omit<User, 'memberSince'>) => void;
-  signOut: () => void;
-  updateUser: (u: Partial<User>) => void;
-  requestTrip: (t: Omit<Trip, 'id' | 'createdAt' | 'status' | 'progress'>) => Trip;
-  cancelTrip: (id: string) => void;
-  rateTrip: (id: string, rating: number, tip: number) => void;
-  setDefaultPayment: (id: string) => void;
-  addCard: (last4: string, brand: string) => void;
-  applyPromo: (code: string) => boolean;
-  savePlace: (p: Place) => void;
-  removePlace: (id: string) => void;
-  sendMessage: (tripId: string, text: string) => void;
-  addTrustedContact: (c: { name: string; phone: string }) => void;
-  activeTrip: Trip | null;
-  driverPosition: (t: Trip) => LatLng | null;
-};
-
+type Ctx = ReturnType<typeof useStoreValue>;
 const StoreContext = createContext<Ctx | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<State>(initial);
-  const [ready, setReady] = useState(false);
-  const timers = useRef<ReturnType<typeof setInterval>[]>([]);
-
-  useEffect(() => {
-    AsyncStorage.getItem(KEY)
-      .then((raw) => {
-        if (raw) {
-          const s = JSON.parse(raw) as State;
-          // An in-flight simulated ride cannot resume after relaunch.
-          s.trips = s.trips.map((t) => (['searching', 'assigned', 'arrived', 'in_progress'].includes(t.status) ? { ...t, status: 'canceled' } : t));
-          s.activeTripId = null;
-          setState({ ...initial, ...s });
-        }
-      })
-      .finally(() => setReady(true));
-    return () => timers.current.forEach(clearInterval);
-  }, []);
-
-  useEffect(() => {
-    if (ready) AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
-  }, [state, ready]);
-
-  const patchTrip = useCallback((id: string, fn: (t: Trip) => Partial<Trip>) => {
-    setState((s) => ({ ...s, trips: s.trips.map((t) => (t.id === id ? { ...t, ...fn(t) } : t)) }));
-  }, []);
-
-  /**
-   * Dispatch simulation. Stands in for the dispatch backend: matches a
-   * chauffeur, drives to the pickup, then to the destination.
-   */
-  const simulate = useCallback(
-    (trip: Trip) => {
-      const driver = DRIVERS[trip.vehicleId === 'escalade' ? 1 : 0];
-      let tick = 0;
-      const t = setInterval(() => {
-        tick++;
-        setState((s) => {
-          const cur = s.trips.find((x) => x.id === trip.id);
-          if (!cur || cur.status === 'canceled' || cur.status === 'completed') {
-            clearInterval(t);
-            return s;
-          }
-          let next: Partial<Trip> = {};
-          if (cur.status === 'searching' && tick >= 4) next = { status: 'assigned', driver, progress: 0, etaMin: 6 };
-          else if (cur.status === 'assigned') {
-            const p = Math.min(1, cur.progress + 0.025);
-            next = p >= 1 ? { status: 'arrived', progress: 1, etaMin: 0 } : { progress: p, etaMin: Math.max(1, Math.ceil(6 * (1 - p))) };
-          } else if (cur.status === 'arrived' && tick % 12 === 0) next = { status: 'in_progress', progress: 0, etaMin: cur.minutes ?? 20 };
-          else if (cur.status === 'in_progress') {
-            const p = Math.min(1, cur.progress + 0.02);
-            next = p >= 1 ? { status: 'completed', progress: 1, etaMin: 0 } : { progress: p, etaMin: Math.max(1, Math.ceil((cur.minutes ?? 20) * (1 - p))) };
-          }
-          if (next.status === 'assigned') {
-            const msg: Message = { id: uid(), from: 'driver', text: `Hi, this is ${driver.name.split(' ')[0]} with Fast-Ride. I'm on my way in a ${driver.color.toLowerCase()} ${driver.vehicle}.`, at: Date.now() };
-            return { ...s, trips: s.trips.map((x) => (x.id === cur.id ? { ...x, ...next } : x)), messages: { ...s.messages, [cur.id]: [msg] } };
-          }
-          return { ...s, trips: s.trips.map((x) => (x.id === cur.id ? { ...x, ...next } : x)) };
-        });
-      }, 1000);
-      timers.current.push(t);
-    },
-    [],
-  );
-
-  const value = useMemo<Ctx>(() => {
-    const activeTrip = state.trips.find((t) => t.id === state.activeTripId) ?? null;
-    return {
-      ...state,
-      ready,
-      activeTrip,
-      signIn: (u) => setState((s) => ({ ...s, user: { ...u, memberSince: Date.now() }, trips: s.trips.length ? s.trips : seedHistory() })),
-      signOut: () => setState({ ...initial }),
-      updateUser: (u) => setState((s) => (s.user ? { ...s, user: { ...s.user, ...u } } : s)),
-      requestTrip: (t) => {
-        const trip: Trip = { ...t, id: uid(), createdAt: Date.now(), status: t.scheduledAt ? 'scheduled' : 'searching', progress: 0 };
-        setState((s) => ({ ...s, trips: [trip, ...s.trips], activeTripId: t.scheduledAt ? s.activeTripId : trip.id, promo: null }));
-        if (!t.scheduledAt) simulate(trip);
-        return trip;
-      },
-      cancelTrip: (id) => setState((s) => ({ ...s, trips: s.trips.map((t) => (t.id === id ? { ...t, status: 'canceled' } : t)), activeTripId: s.activeTripId === id ? null : s.activeTripId })),
-      rateTrip: (id, rating, tip) => {
-        patchTrip(id, () => ({ rating, tip }));
-        setState((s) => ({ ...s, activeTripId: s.activeTripId === id ? null : s.activeTripId }));
-      },
-      setDefaultPayment: (id) => setState((s) => ({ ...s, defaultPaymentId: id })),
-      addCard: (last4, brand) => setState((s) => ({ ...s, payments: [...s.payments, { id: 'pm_' + uid(), kind: 'card', label: brand, detail: '•••• ' + last4 }] })),
-      applyPromo: (code) => {
-        const pct = PROMOS[code.trim().toUpperCase()];
-        if (!pct) return false;
-        setState((s) => ({ ...s, promo: { code: code.trim().toUpperCase(), pct } }));
-        return true;
-      },
-      savePlace: (p) => setState((s) => ({ ...s, saved: [...s.saved.filter((x) => x.id !== p.id), p] })),
-      removePlace: (id) => setState((s) => ({ ...s, saved: s.saved.filter((x) => x.id !== id) })),
-      sendMessage: (tripId, text) => {
-        setState((s) => ({ ...s, messages: { ...s.messages, [tripId]: [...(s.messages[tripId] ?? []), { id: uid(), from: 'me', text, at: Date.now() }] } }));
-        setTimeout(() => {
-          setState((s) => ({ ...s, messages: { ...s.messages, [tripId]: [...(s.messages[tripId] ?? []), { id: uid(), from: 'driver', text: 'Got it, thank you!', at: Date.now() }] } }));
-        }, 2500);
-      },
-      addTrustedContact: (c) => setState((s) => ({ ...s, trustedContacts: [...s.trustedContacts, c] })),
-      driverPosition: (t) => {
-        if (!t.driver) return null;
-        const lerp = (a: LatLng, b: LatLng, p: number) => ({ latitude: a.latitude + (b.latitude - a.latitude) * p, longitude: a.longitude + (b.longitude - a.longitude) * p });
-        if (t.status === 'assigned') {
-          const start = { latitude: t.pickup.coord.latitude + 0.018, longitude: t.pickup.coord.longitude - 0.022 };
-          return lerp(start, t.pickup.coord, t.progress);
-        }
-        if (t.status === 'arrived') return t.pickup.coord;
-        if (t.status === 'in_progress' && t.dropoff) return lerp(t.pickup.coord, t.dropoff.coord, t.progress);
-        if (t.status === 'completed') return (t.dropoff ?? t.pickup).coord;
-        return null;
-      },
-    };
-  }, [state, ready, simulate, patchTrip]);
-
+  const value = useStoreValue();
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
@@ -259,19 +292,22 @@ export function useStore() {
 type Draft = {
   pickup: Place;
   dropoff: Place | null;
-  stops: Place[];
   scheduledAt: number | null;
-  mode: 'transfer' | 'hourly';
   flightNumber: string;
   notes: string;
   passengers: number;
+  paymentMethod: 'card' | 'business';
 };
 const DraftContext = createContext<{ draft: Draft; setDraft: (p: Partial<Draft>) => void; resetDraft: () => void } | null>(null);
-const initialDraft: Draft = { pickup: DEFAULT_PICKUP, dropoff: null, stops: [], scheduledAt: null, mode: 'transfer', flightNumber: '', notes: '', passengers: 1 };
+const initialDraft: Draft = { pickup: DEFAULT_PICKUP, dropoff: null, scheduledAt: null, flightNumber: '', notes: '', passengers: 1, paymentMethod: 'card' };
 
 export function DraftProvider({ children }: { children: React.ReactNode }) {
   const [draft, set] = useState<Draft>(initialDraft);
-  const value = useMemo(() => ({ draft, setDraft: (p: Partial<Draft>) => set((d) => ({ ...d, ...p })), resetDraft: () => set(initialDraft) }), [draft]);
+  const value = useMemo(() => ({
+    draft,
+    setDraft: (p: Partial<Draft>) => set((d) => ({ ...d, ...p })),
+    resetDraft: () => set((d) => ({ ...initialDraft, paymentMethod: d.paymentMethod })),
+  }), [draft]);
   return <DraftContext.Provider value={value}>{children}</DraftContext.Provider>;
 }
 export function useDraft() {

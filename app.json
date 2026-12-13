@@ -18,7 +18,8 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Fast-Ride uses your location to set your pickup point and show your chauffeur's arrival.",
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "usesAppleSignIn": true
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -32,7 +33,19 @@
         {
           "locationWhenInUsePermission": "Fast-Ride uses your location to set your pickup point and show your chauffeur's arrival."
         }
+      ],
+      "expo-web-browser",
+      "expo-secure-store",
+      "expo-apple-authentication",
+      [
+        "expo-notifications",
+        {
+          "color": "#1B191A"
+        }
       ]
-    ]
+    ],
+    "extra": {
+      "apiUrl": "http://localhost:4000"
+    }
   }
 }

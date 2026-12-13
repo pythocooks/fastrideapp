@@ -1,61 +1,78 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import React, { useEffect, useRef } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useState } from 'react';
 import { Alert, Animated, Easing, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import RideMap from '../components/map/RideMap';
 import { Avatar, Button, Divider, IconCircle, IconName, shadow } from '../components/ui';
 import { VehicleArt } from '../components/VehicleArt';
-import { fmtTime, initialsOf } from '../lib/format';
-import { money, vehicleById } from '../lib/pricing';
+import { fmtTime, useNow } from '../lib/format';
+import { money } from '../lib/pricing';
 import { useStore } from '../lib/store';
 import { brand, colors, radius, type } from '../lib/theme';
 
 export default function TripLive() {
   const insets = useSafeAreaInsets();
-  const { activeTrip: t, cancelTrip, driverPosition, messages } = useStore();
+  const now = useNow(30000);
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { trips, activeTrip, cancelTrip, messages, vehicleById, payAgain, openPayment, getTrip, user } = useStore();
+  const t = (id ? trips[id] : null) ?? activeTrip;
+  const [payBusy, setPayBusy] = React.useState(false);
 
+  useEffect(() => { if (id && !trips[id]) getTrip(id).catch(() => router.replace('/home')); }, [id]);
   useEffect(() => {
-    if (t?.status === 'completed') router.replace({ pathname: '/rate', params: { id: t.id } });
+    if (t?.status === 'completed' && !t.rating) router.replace({ pathname: '/rate', params: { id: t.id } });
+    if (t?.status === 'completed' && t.rating) router.replace({ pathname: '/trip/[id]', params: { id: t.id } });
   }, [t?.status]);
-  useEffect(() => {
-    if (!t) router.replace('/home');
-  }, [t]);
   if (!t) return null;
 
   const v = vehicleById(t.vehicleId);
   const d = t.driver;
-  const pos = driverPosition(t);
-  const unread = (messages[t.id] ?? []).filter((m) => m.from === 'driver').length;
-  const pin = String(1000 + (t.id.charCodeAt(0) * 37 + t.id.charCodeAt(1) * 11) % 9000);
+  const pos = d?.location ?? null;
+  const unread = (messages[`trip:${t.id}`] ?? []).filter((m) => m.senderId !== user?.id).length;
+  const pin = t.pin;
+
+  const pay = async () => {
+    setPayBusy(true);
+    try { const r = await payAgain(t.id); await openPayment(r.payUrl, t.id, 'fare'); } catch (e: any) { Alert.alert('Payment', e.message); } finally { setPayBusy(false); }
+  };
 
   const confirmCancel = () => {
-    const go = () => { cancelTrip(t.id); router.replace('/home'); };
-    const msg = t.status === 'searching' ? 'You have not been matched yet, so there is no charge.' : 'Your chauffeur is already on the way. The Fast-Ride cancellation policy applies.';
+    const go = async () => { try { await cancelTrip(t.id); router.replace('/home'); } catch (e: any) { Alert.alert('Could not cancel', e.message); } };
+    const msg = t.status === 'awaiting_payment' ? 'Your card has not been charged.' : !d ? 'No chauffeur has been assigned yet.' : 'Your chauffeur is already assigned. The Fast-Ride cancellation policy applies; any refund is issued by Fast-Ride.';
     if (Platform.OS === 'web') { if (window.confirm(`Cancel ride? ${msg}`)) go(); return; }
     Alert.alert('Cancel ride?', msg, [{ text: 'Keep ride', style: 'cancel' }, { text: 'Cancel ride', style: 'destructive', onPress: go }]);
   };
   const share = () => Share.share({ message: `I'm riding with ${brand.name}${d ? ` — ${d.name}, ${d.color} ${d.vehicle} (${d.plate})` : ''}. Heading to ${t.dropoff?.name ?? t.pickup.name}.` });
 
+  const meet = t.pickup.name === 'Current location' ? t.pickup.address : t.pickup.name;
   const headline =
-    t.status === 'searching' ? 'Connecting you with a chauffeur'
-    : t.status === 'assigned' ? `Your chauffeur arrives in ${t.etaMin} min`
+    t.status === 'awaiting_payment' ? 'Complete payment to request'
+    : t.status === 'pending' ? 'Assigning your chauffeur'
+    : t.status === 'assigned' ? `${d?.name.split(' ')[0]} is your chauffeur`
+    : t.status === 'en_route' ? `Your chauffeur arrives in ${t.etaMin ?? '–'} min`
     : t.status === 'arrived' ? 'Your chauffeur has arrived'
-    : `Arriving at ${fmtTime(Date.now() + (t.etaMin ?? 0) * 60000)}`;
+    : t.status === 'canceled' ? 'Ride canceled'
+    : t.dropoff ? `Arriving at ${fmtTime(now + (t.etaMin ?? 0) * 60000)}` : `On your ${t.hours}-hour ride`;
   const sub =
-    t.status === 'searching' ? `${v.name} · ${money(t.total)}`
-    : t.status === 'assigned' ? `Meet at ${t.pickup.name === 'Current location' ? t.pickup.address : t.pickup.name}`
-    : t.status === 'arrived' ? 'Meet your chauffeur at the pickup point'
-    : `Heading to ${t.dropoff?.name} · ${t.etaMin} min`;
+    t.status === 'awaiting_payment' ? `${v.name} · ${money(t.total)} · card not yet charged`
+    : t.status === 'pending' ? 'Fast-Ride dispatch is matching you with a chauffeur'
+    : t.status === 'assigned' ? 'They will start heading to you shortly'
+    : t.status === 'en_route' ? `Meet at ${meet}`
+    : t.status === 'arrived' ? 'Share your PIN with your chauffeur to start'
+    : t.status === 'canceled' ? (t.canceledBy === 'ops' ? 'Fast-Ride canceled this ride. Contact us with any questions.' : 'This ride was canceled.')
+    : t.dropoff ? `Heading to ${t.dropoff.name} · ${t.etaMin ?? '–'} min` : `${t.etaMin ?? 0} min remaining`;
+  const waiting = t.status === 'pending' || t.status === 'awaiting_payment';
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={{ flex: 1 }}>
         <RideMap
           pickup={t.pickup.coord}
-          dropoff={t.status === 'in_progress' ? t.dropoff?.coord : t.status === 'searching' ? null : null}
+          dropoff={t.status === 'in_progress' ? t.dropoff?.coord : null}
+          route={t.status === 'in_progress' ? t.route : undefined}
           driver={pos}
-          ambientCars={t.status === 'searching'}
+          ambientCars={waiting}
           topInset={insets.top + 48}
           routeProgress={t.status === 'in_progress' ? t.progress : 0}
         />
@@ -72,11 +89,11 @@ export default function TripLive() {
             <Text style={type.title}>{headline}</Text>
             <Text style={[type.caption, { marginTop: 2 }]}>{sub}</Text>
           </View>
-          {(t.status === 'assigned' || t.status === 'arrived') && (
+          {pin && ['assigned', 'en_route', 'arrived'].includes(t.status) && (
             <View style={styles.pin}><Text style={styles.pinLabel}>PIN</Text><Text style={styles.pinVal}>{pin}</Text></View>
           )}
         </View>
-        {t.status === 'searching' ? <Searching /> : t.status === 'in_progress' ? <ProgressBar p={t.progress} /> : null}
+        {waiting ? <Searching /> : t.status === 'in_progress' ? <ProgressBar p={t.progress} /> : null}
 
         <ScrollView style={{ maxHeight: 290 }} contentContainerStyle={{ paddingHorizontal: 20 }}>
           {d && (
@@ -96,7 +113,7 @@ export default function TripLive() {
                 </View>
               </View>
               <View style={styles.actions}>
-                <Action icon="chatbubble-ellipses" label="Message" badge={unread} onPress={() => router.push({ pathname: '/chat', params: { id: t.id } })} />
+                <Action icon="chatbubble-ellipses" label="Message" badge={unread} onPress={() => router.push({ pathname: '/chat', params: { thread: `trip:${t.id}` } })} />
                 <Action icon="call" label="Call" onPress={() => Linking.openURL(`tel:${d.phone}`)} />
                 <Action icon="share-outline" label="Share trip" onPress={share} />
                 <Action icon="shield-checkmark" label="Safety" onPress={() => router.push('/safety')} />
@@ -123,7 +140,9 @@ export default function TripLive() {
           {t.flightNumber && (
             <View style={styles.stop}><Ionicons name="airplane" size={16} color={colors.text} style={{ width: 22 }} /><Text style={type.body}>Flight {t.flightNumber} · tracked</Text></View>
           )}
-          {t.status !== 'in_progress' && <Button title="Cancel ride" variant="secondary" onPress={confirmCancel} style={{ marginTop: 12 }} />}
+          {t.status === 'awaiting_payment' && <Button title={`Pay ${money(t.total)}`} icon="card" onPress={pay} loading={payBusy} style={{ marginTop: 12 }} />}
+          {t.status === 'canceled' && <Button title="Back to home" onPress={() => router.replace('/home')} style={{ marginTop: 12 }} />}
+          {['awaiting_payment', 'pending', 'assigned', 'en_route', 'arrived'].includes(t.status) && <Button title="Cancel ride" variant="secondary" onPress={confirmCancel} style={{ marginTop: 12 }} />}
         </ScrollView>
       </View>
     </View>
@@ -143,7 +162,7 @@ function Action({ icon, label, onPress, badge }: { icon: IconName; label: string
 }
 
 function Searching() {
-  const x = useRef(new Animated.Value(0)).current;
+  const [x] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const a = Animated.loop(Animated.timing(x, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: false }));
     a.start();

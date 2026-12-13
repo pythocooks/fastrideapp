@@ -1,68 +1,57 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Divider, Header, ListItem, SectionTitle } from '../components/ui';
-import { paymentIcon } from '../lib/format';
 import { useStore } from '../lib/store';
 import { brand, colors, radius, type } from '../lib/theme';
 
 export default function Wallet() {
-  const { payments, defaultPaymentId, setDefaultPayment, addCard, applyPromo, promo } = useStore();
-  const [adding, setAdding] = useState(false);
-  const [card, setCard] = useState('');
-  const [exp, setExp] = useState('');
-  const [cvc, setCvc] = useState('');
+  const { applyPromo, promo, user, paymentsMode } = useStore();
   const [code, setCode] = useState('');
   const [promoMsg, setPromoMsg] = useState<string | null>(null);
-  const digits = card.replace(/\D/g, '');
-  const brandOf = digits.startsWith('4') ? 'Visa' : /^5[1-5]/.test(digits) ? 'Mastercard' : /^3[47]/.test(digits) ? 'Amex' : 'Card';
-  const valid = digits.length >= 15 && /^\d{2}\/\d{2}$/.test(exp) && cvc.length >= 3;
+  const [busy, setBusy] = useState(false);
+
+  const apply = async () => {
+    setBusy(true); setPromoMsg(null);
+    try { await applyPromo(code.trim()); setCode(''); } catch (e: any) { setPromoMsg(e.message); } finally { setBusy(false); }
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Header title="Wallet" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
         <View style={styles.cash}>
-          <Text style={{ color: colors.platinum, fontWeight: '700', letterSpacing: 1, fontSize: 12 }}>FAST-RIDE CREDIT</Text>
-          <Text style={{ color: colors.white, fontSize: 32, fontWeight: '800', marginTop: 6 }}>$0.00</Text>
-          <Text style={{ color: '#BDB8B3', marginTop: 4 }}>Gift cards and ride credits appear here.</Text>
+          <Text style={{ color: colors.platinum, fontWeight: '700', letterSpacing: 1, fontSize: 12 }}>HOW YOU PAY</Text>
+          <Text style={{ color: colors.white, fontSize: 22, fontWeight: '800', marginTop: 6 }}>Card or Apple Pay, per ride</Text>
+          <Text style={{ color: '#BDB8B3', marginTop: 6 }}>When you book, a secure Fast-Ride payment page opens. Card details go straight to our processor (PayAnywhere) and are never stored on this phone or by Fast-Ride.</Text>
+          {paymentsMode === 'mock' && <Text style={{ color: '#F5C26B', marginTop: 8, fontSize: 12, fontWeight: '700' }}>TEST MODE · no real charges</Text>}
         </View>
 
         <SectionTitle>Payment methods</SectionTitle>
-        {payments.map((p) => (
-          <View key={p.id}>
-            <ListItem icon={paymentIcon(p.kind)} title={p.label} subtitle={p.detail} onPress={() => setDefaultPayment(p.id)} right={p.id === defaultPaymentId ? <Text style={styles.def}>Default</Text> : null} />
-            <Divider inset={52} />
-          </View>
-        ))}
-        {!adding ? (
-          <ListItem icon="add" title="Add debit or credit card" onPress={() => setAdding(true)} />
-        ) : (
-          <View style={styles.form}>
-            <TextInput value={digits.replace(/(\d{4})(?=\d)/g, '$1 ')} onChangeText={setCard} placeholder="Card number" keyboardType="number-pad" maxLength={19} style={styles.input} placeholderTextColor={colors.textFaint} />
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TextInput value={exp} onChangeText={(s) => { const d = s.replace(/\D/g, '').slice(0, 4); setExp(d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d); }} placeholder="MM/YY" keyboardType="number-pad" style={[styles.input, { flex: 1 }]} placeholderTextColor={colors.textFaint} />
-              <TextInput value={cvc} onChangeText={(s) => setCvc(s.replace(/\D/g, '').slice(0, 4))} placeholder="CVC" keyboardType="number-pad" secureTextEntry style={[styles.input, { flex: 1 }]} placeholderTextColor={colors.textFaint} />
-            </View>
-            <Button title={`Save ${brandOf}`} disabled={!valid} onPress={() => { addCard(digits.slice(-4), brandOf); setAdding(false); setCard(''); setExp(''); setCvc(''); }} />
-            <Text style={[type.caption, { fontSize: 12, marginTop: 8 }]}>Card details are tokenized by the payment processor and never stored on this device.</Text>
-          </View>
-        )}
+        <ListItem icon="logo-apple" title="Apple Pay" subtitle="On the payment page, in Safari" />
+        <Divider inset={52} />
+        <ListItem icon="card-outline" title="Debit or credit card" subtitle="Visa, Mastercard, Amex, Discover" />
+        <Divider inset={52} />
+        <ListItem
+          icon="briefcase-outline"
+          title="Business account"
+          subtitle={user?.businessAccount ? 'Active. Rides are invoiced monthly.' : `Monthly invoicing for companies. Email ${brand.email} to set up.`}
+          right={user?.businessAccount ? <Text style={styles.def}>Active</Text> : null}
+          onPress={user?.businessAccount ? undefined : () => Linking.openURL(`mailto:${brand.email}?subject=Business%20account`)}
+        />
 
         <SectionTitle>Promotions</SectionTitle>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <TextInput value={code} onChangeText={setCode} placeholder="Promo code" autoCapitalize="characters" style={[styles.input, { flex: 1, marginBottom: 0 }]} placeholderTextColor={colors.textFaint} />
-          <Button small title="Apply" onPress={() => setPromoMsg(applyPromo(code) ? 'Applied to your next ride' : 'That code is not valid')} style={{ height: 50, borderRadius: radius.md }} />
+          <TextInput value={code} onChangeText={setCode} placeholder="Promo code" autoCapitalize="characters" style={[styles.input, { flex: 1 }]} placeholderTextColor={colors.textFaint} />
+          <Button small title="Apply" onPress={apply} loading={busy} disabled={!code.trim()} style={{ height: 50, borderRadius: radius.md }} />
         </View>
         {(promoMsg || promo) && (
           <View style={styles.promo}>
-            <Ionicons name={promo ? 'pricetag' : 'alert-circle'} size={16} color={promo ? colors.success : colors.danger} />
-            <Text style={{ marginLeft: 8, color: promo ? colors.success : colors.danger, fontWeight: '600' }}>{promo ? `${promo.code}: ${Math.round(promo.pct * 100)}% off your next ride` : promoMsg}</Text>
+            <Ionicons name={promoMsg ? 'alert-circle' : 'pricetag'} size={16} color={promoMsg ? colors.danger : colors.success} />
+            <Text style={{ marginLeft: 8, color: promoMsg ? colors.danger : colors.success, fontWeight: '600' }}>{promoMsg ?? `${promo!.code}: ${Math.round(promo!.pct * 100)}% off your next ride`}</Text>
           </View>
         )}
-
-        <SectionTitle>Business</SectionTitle>
-        <ListItem icon="briefcase-outline" title="Corporate account" subtitle={`Centralized billing, monthly invoices and expense reports. Contact ${brand.email} to set up.`} />
+        <Text style={[type.caption, { marginTop: 16 }]}>Canceled rides are refunded to the original payment method.</Text>
       </ScrollView>
     </View>
   );
@@ -70,8 +59,7 @@ export default function Wallet() {
 
 const styles = StyleSheet.create({
   cash: { backgroundColor: colors.ink, borderRadius: radius.lg, padding: 20, marginTop: 4 },
-  def: { fontSize: 12, fontWeight: '700', color: colors.textMuted, backgroundColor: colors.surface, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
-  form: { marginTop: 12 },
-  input: { height: 50, borderRadius: radius.md, backgroundColor: colors.surface, paddingHorizontal: 14, fontSize: 16, color: colors.text, marginBottom: 10 },
+  def: { fontSize: 12, fontWeight: '700', color: colors.success, backgroundColor: '#E8F5EC', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
+  input: { height: 50, borderRadius: radius.md, backgroundColor: colors.surface, paddingHorizontal: 14, fontSize: 16, color: colors.text },
   promo: { flexDirection: 'row', alignItems: 'center', marginTop: 10 },
 });

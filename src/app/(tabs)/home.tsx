@@ -6,19 +6,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import RideMap from '../../components/map/RideMap';
 import { Divider, IconCircle, ListItem, shadow } from '../../components/ui';
 import { VehicleArt } from '../../components/VehicleArt';
-import { DEFAULT_PICKUP, PLACES, Place } from '../../lib/places';
+import { DEFAULT_PICKUP, DFW_AIRPORT, Place } from '../../lib/places';
 import { useDraft, useStore } from '../../lib/store';
 import { colors, radius, type } from '../../lib/theme';
 
 export default function Home() {
   const insets = useSafeAreaInsets();
-  const { user, saved, trips, activeTrip } = useStore();
+  const { user, saved, tripList, activeTrip } = useStore();
   const { setDraft, resetDraft } = useDraft();
   const first = user?.name.split(' ')[0] ?? '';
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
-  const recent = trips.filter((t) => t.dropoff).map((t) => t.dropoff!).filter((p, i, a) => a.findIndex((x) => x.name === p.name) === i).slice(0, 2);
+  const recent = tripList.filter((t) => t.dropoff && t.status === 'completed').map((t) => t.dropoff!).filter((p, i, a) => a.findIndex((x) => x.name === p.name) === i).slice(0, 2);
 
   const goTo = (dropoff: Place) => {
     resetDraft();
@@ -43,11 +43,11 @@ export default function Home() {
         <Text style={type.title}>{greet}{first ? `, ${first}` : ''}</Text>
 
         {activeTrip && (
-          <Pressable style={styles.active} onPress={() => router.push('/trip-live')}>
+          <Pressable style={styles.active} onPress={() => router.push({ pathname: '/trip-live', params: { id: activeTrip.id } })}>
             <View style={styles.pulse} />
             <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.white, fontWeight: '700' }}>Ride in progress</Text>
-              <Text style={{ color: '#BDB8B3', fontSize: 13 }}>{activeTrip.driver ? `${activeTrip.driver.name} · ${activeTrip.driver.plate}` : 'Finding your chauffeur…'}</Text>
+              <Text style={{ color: colors.white, fontWeight: '700' }}>{activeTrip.status === 'in_progress' ? 'On your way' : activeTrip.status === 'pending' ? 'Ride requested' : 'Ride in progress'}</Text>
+              <Text style={{ color: '#BDB8B3', fontSize: 13 }}>{activeTrip.driver ? `${activeTrip.driver.name} · ${activeTrip.driver.plate}` : 'Assigning your chauffeur…'}</Text>
             </View>
             <Ionicons name="chevron-forward" color={colors.white} size={18} />
           </Pressable>
@@ -80,12 +80,12 @@ export default function Home() {
         <Text style={[type.heading, { marginTop: 22, marginBottom: 12 }]}>Suggestions</Text>
         <View style={styles.grid}>
           <Tile label="Ride" art="suburban" onPress={() => openSearch()} />
-          <Tile label="Airport" icon="airplane" onPress={() => goTo(PLACES[0])} />
+          <Tile label="Airport" icon="airplane" onPress={() => goTo(DFW_AIRPORT)} />
           <Tile label="Hourly" icon="hourglass" onPress={() => router.push('/hourly')} />
           <Tile label="Reserve" icon="calendar" onPress={() => openSearch(true)} />
         </View>
 
-        <Pressable style={styles.promo} onPress={() => goTo(PLACES[0])}>
+        <Pressable style={styles.promo} onPress={() => goTo(DFW_AIRPORT)}>
           <View style={{ flex: 1 }}>
             <Text style={styles.promoKicker}>FLAT AIRPORT RATES</Text>
             <Text style={styles.promoTitle}>Downtown Dallas → DFW{'\n'}$165, no surprises</Text>

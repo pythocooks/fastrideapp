@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Divider, Header, IconName, ListItem, Pill } from '../components/ui';
-import { DEFAULT_PICKUP, Place, searchPlaces } from '../lib/places';
+import { fmtDate, fmtTime } from '../lib/format';
+import { useCurrentPlace } from '../lib/location';
+import { Place } from '../lib/places';
 import { useDraft, useStore } from '../lib/store';
 import { colors, radius, type } from '../lib/theme';
-import { fmtDate, fmtTime } from '../lib/format';
 
 const iconFor = (p: Place): IconName =>
   p.kind === 'airport' || p.kind === 'fbo' ? 'airplane' : p.kind === 'home' ? 'home' : p.kind === 'work' ? 'briefcase' : p.kind === 'hotel' ? 'bed' : p.kind === 'venue' ? 'star' : 'location';
@@ -14,17 +15,26 @@ const iconFor = (p: Place): IconName =>
 export default function Search() {
   const params = useLocalSearchParams<{ schedule?: string; target?: string }>();
   const { draft, setDraft } = useDraft();
-  const { saved } = useStore();
+  const { saved, searchPlaces } = useStore();
+  const here = useCurrentPlace();
   const [field, setField] = useState<'pickup' | 'dropoff'>(params.target === 'pickup' ? 'pickup' : 'dropoff');
-  const [pickupText, setPickupText] = useState(draft.pickup.id === DEFAULT_PICKUP.id ? '' : draft.pickup.name);
+  const [pickupText, setPickupText] = useState(draft.pickup.id === 'current' ? '' : draft.pickup.name);
   const [dropText, setDropText] = useState('');
+  const [results, setResults] = useState<Place[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (params.schedule && !draft.scheduledAt) router.push('/schedule');
-  }, []);
+  useEffect(() => { if (draft.pickup.id === 'current') setDraft({ pickup: here }); }, [here]);
+  useEffect(() => { if (params.schedule && !draft.scheduledAt) router.push('/schedule'); }, []);
 
   const q = field === 'pickup' ? pickupText : dropText;
-  const results = useMemo(() => searchPlaces(q, q ? saved : []), [q, saved]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      searchPlaces(q).then((r) => { setResults(r); setError(null); }).catch((e) => setError(e.message));
+    }, q ? 200 : 0);
+    return () => clearTimeout(t);
+  }, [q]);
+  const savedMatches = q ? saved.filter((p) => (p.name + p.address).toLowerCase().includes(q.toLowerCase())) : [];
+  const list = [...savedMatches, ...results];
 
   const choose = (p: Place) => {
     if (field === 'pickup') {
@@ -34,7 +44,8 @@ export default function Search() {
       return;
     }
     setDraft({ dropoff: p });
-    router.replace('/ride-options');
+    if (params.target === 'pickup') router.back();
+    else router.replace('/ride-options');
   };
 
   return (
@@ -51,39 +62,24 @@ export default function Search() {
           <View style={styles.square} />
         </View>
         <View style={{ flex: 1 }}>
-          <TextInput
-            value={pickupText}
-            onChangeText={setPickupText}
-            onFocus={() => setField('pickup')}
-            placeholder="Current location"
-            placeholderTextColor={colors.text}
-            style={[styles.input, field === 'pickup' && styles.inputActive]}
-          />
-          <TextInput
-            value={dropText}
-            onChangeText={setDropText}
-            onFocus={() => setField('dropoff')}
-            autoFocus
-            placeholder="Where to?"
-            placeholderTextColor={colors.textFaint}
-            style={[styles.input, { marginTop: 8 }, field === 'dropoff' && styles.inputActive]}
-          />
+          <TextInput value={pickupText} onChangeText={setPickupText} onFocus={() => setField('pickup')} placeholder="Current location" placeholderTextColor={colors.text} style={[styles.input, field === 'pickup' && styles.inputActive]} />
+          <TextInput value={dropText} onChangeText={setDropText} onFocus={() => setField('dropoff')} autoFocus={params.target !== 'pickup'} placeholder="Where to?" placeholderTextColor={colors.textFaint} style={[styles.input, { marginTop: 8 }, field === 'dropoff' && styles.inputActive]} />
         </View>
         <Pressable style={styles.swap} onPress={() => router.push('/hourly')} accessibilityLabel="Book hourly instead">
-          <Ionicons name="add" size={22} color={colors.text} />
+          <Ionicons name="hourglass-outline" size={20} color={colors.text} />
         </Pressable>
       </View>
 
       <FlatList
-        data={results}
-        keyExtractor={(p) => p.id}
+        data={list}
+        keyExtractor={(p, i) => p.id + i}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}
         ListHeaderComponent={!q ? (
           <View>
             {field === 'pickup' && (
               <>
-                <ListItem icon="navigate" iconBg={colors.ink} title="Use current location" subtitle={DEFAULT_PICKUP.address} onPress={() => { setDraft({ pickup: DEFAULT_PICKUP }); setPickupText(''); setField('dropoff'); }} />
+                <ListItem icon="navigate" title="Use current location" subtitle={here.address} onPress={() => { setDraft({ pickup: here }); setPickupText(''); setField('dropoff'); }} />
                 <Divider inset={52} />
               </>
             )}
@@ -102,7 +98,7 @@ export default function Search() {
             <Divider inset={52} />
           </>
         )}
-        ListEmptyComponent={<Text style={[type.caption, { marginTop: 20 }]}>No matches in the Fast-Ride service area. For trips outside DFW, contact us for a nationwide quote.</Text>}
+        ListEmptyComponent={<Text style={[type.caption, { marginTop: 20 }]}>{error ?? 'No matches in the Fast-Ride service area. For trips outside DFW, contact us for a nationwide quote.'}</Text>}
       />
     </View>
   );

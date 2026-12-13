@@ -9,9 +9,9 @@ import { brand, colors, radius, type } from '../../lib/theme';
 
 export default function Account() {
   const insets = useSafeAreaInsets();
-  const { user, trips, saved, signOut } = useStore();
-  const done = trips.filter((t) => t.status === 'completed');
-  const rating = 5.0;
+  const { user, tripList, saved, signOut } = useStore();
+  const done = tripList.filter((t) => t.status === 'completed');
+  const rating = user?.rating ?? 5;
   const initials = (user?.name ?? '?').split(' ').map((s) => s[0]).join('').slice(0, 2).toUpperCase();
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: insets.top + 16, paddingHorizontal: 20, paddingBottom: 40 }}>
@@ -45,7 +45,7 @@ export default function Account() {
       <ListItem icon="chatbubbles-outline" title="Support" subtitle={`Call ${brand.phone}`} onPress={() => router.push('/help')} chevron />
       <Divider inset={52} />
       <ListItem icon="document-text-outline" title="Legal" subtitle="Terms, privacy, cancellation policy" onPress={() => router.push('/help')} chevron />
-      <Pressable onPress={() => { signOut(); router.replace('/welcome'); }} style={{ marginTop: 24 }}>
+      <Pressable onPress={async () => { await signOut(); router.replace('/welcome'); }} style={{ marginTop: 24 }}>
         <Text style={{ color: colors.danger, fontWeight: '700', fontSize: 16 }}>Sign out</Text>
       </Pressable>
       <Text style={[type.caption, { marginTop: 24 }]}>{brand.name} v1.0 · {brand.legalName}</Text>

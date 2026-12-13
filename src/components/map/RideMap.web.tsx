@@ -22,13 +22,13 @@ const HIGHWAYS: Line[] = [
 ];
 const RIVER: [number, number][] = [[32.76, -97.38], [32.79, -97.25], [32.8, -97.1], [32.81, -96.98], [32.8, -96.9], [32.78, -96.84], [32.75, -96.8], [32.7, -96.75], [32.62, -96.7]];
 
-export default function RideMap({ pickup, dropoff, driver, ambientCars, bottomInset = 0, topInset = 0, center, routeProgress = 0 }: RideMapProps) {
+export default function RideMap({ pickup, dropoff, driver, ambientCars, bottomInset = 0, topInset = 0, center, routeProgress = 0, route: routeProp, cars: extraCars = [] }: RideMapProps) {
   const [size, setSize] = useState({ w: 390, h: 800 });
   const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
   const focus = center ?? pickup ?? DEFAULT_PICKUP.coord;
 
   const proj = useMemo(() => {
-    const pts = [pickup, dropoff, driver].filter(Boolean) as LatLng[];
+    const pts = [pickup, dropoff, driver, ...extraCars].filter(Boolean) as LatLng[];
     const usableH = Math.max(120, size.h - bottomInset - topInset);
     let minLat: number, maxLat: number, minLon: number, maxLon: number;
     if (pts.length > 1) {
@@ -52,7 +52,7 @@ export default function RideMap({ pickup, dropoff, driver, ambientCars, bottomIn
     const f = (p: { latitude: number; longitude: number }) => ({ x: ox + (p.longitude - cx) * k * scale, y: oy - (p.latitude - cy) * scale });
     const inv = (x: number, y: number) => ({ latitude: cy - (y - oy) / scale, longitude: cx + (x - ox) / (k * scale) });
     return { f, inv, scale };
-  }, [pickup, dropoff, driver, size, bottomInset, topInset, focus.latitude, focus.longitude]);
+  }, [pickup, dropoff, driver, extraCars.length, size, bottomInset, topInset, focus.latitude, focus.longitude]);
 
   const P = (lat: number, lon: number) => proj.f({ latitude: lat, longitude: lon });
   const toPath = (pts: [number, number][]) => pts.map(([a, b], i) => { const p = P(a, b); return `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`; }).join(' ');
@@ -78,7 +78,7 @@ export default function RideMap({ pickup, dropoff, driver, ambientCars, bottomIn
     return { d: out.join(' '), spacing };
   }, [proj, size]);
 
-  const route = pickup && dropoff ? routePoints(pickup, dropoff).map(proj.f) : [];
+  const route = pickup && dropoff ? (routeProp?.length ? routeProp : routePoints(pickup, dropoff)).map(proj.f) : [];
   const cut = Math.round(route.length * routeProgress);
   const driven = route.slice(0, cut + 1);
   const remaining = route.slice(cut);
@@ -117,6 +117,7 @@ export default function RideMap({ pickup, dropoff, driver, ambientCars, bottomIn
         {remaining.length > 1 && <Polyline points={pts(remaining)} stroke={colors.ink} strokeWidth={5} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
         {driven.length > 1 && <Polyline points={pts(driven)} stroke="#A9A4A6" strokeWidth={5} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
         {cars.map((c, i) => <Car key={i} at={proj.f(c)} heading={c.heading} />)}
+        {extraCars.map((c) => <Car key={c.id} at={proj.f(c)} heading={c.heading ?? 0} />)}
         {pickup && (() => { const p = proj.f(pickup); return (
           <G>
             {!dropoff && <Circle cx={p.x} cy={p.y} r={28} fill={colors.ink} opacity={0.08} />}

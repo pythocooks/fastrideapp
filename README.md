@@ -1,25 +1,29 @@
-# Fast-Ride — iOS rider app
+# Fast-Ride — iOS app + backend
 
-The rider app for [Fast-Ride](https://fast-ride.com), a chauffeur and ground transportation service in Dallas–Fort Worth run by Dallas Fort Worth Transportation LLC. It covers the same rider features as Uber, with Fast-Ride's fleet, published rates and branding.
+One app for [Fast-Ride](https://fast-ride.com) riders, chauffeurs and ops, plus the backend that runs it. Fast-Ride is a chauffeur service in Dallas–Fort Worth run by Dallas Fort Worth Transportation LLC.
 
-Built with **Expo SDK 58 / React Native 0.88 / Expo Router**, in TypeScript.
+- **App** (repo root): Expo SDK 58 / React Native 0.88 / Expo Router, TypeScript. The signed-in phone number decides which side of the app opens.
+- **Backend** (`backend/`): Node 22 + Express + SQLite + WebSocket. It holds all data (no mock data in the app), prices every ride, runs dispatch, sends notifications and hosts the PayAnywhere payment page with Apple Pay. See [backend/README.md](backend/README.md).
 
-## Features
+## How a ride flows
 
-| Area | What's in the app |
+1. **Rider** requests a ride. The backend prices it, then the app opens Fast-Ride's secure payment page (card or Apple Pay through PayAnywhere). Business accounts skip payment and are invoiced.
+2. Once paid, the ride is **pending**, and every **ops** user gets a notification (in-app + push).
+3. **Ops** opens the ride and assigns a chauffeur from the online list. The list is sorted by vehicle match, availability and distance to pickup. Ops is warned before assigning someone offline, busy or in a different vehicle.
+4. The **chauffeur** gets a "New ride assigned" notification. They tap *Start driving to pickup*, then *I've arrived*, enter the rider's 4-digit PIN to start the ride, and finish with *Complete ride*. A chauffeur can decline a ride, which sends it back to ops.
+5. The rider follows the car live, gets a notification at each step, then rates and tips (the tip is paid on the payment page too).
+
+## The three sides
+
+| Role | Tabs / screens |
 | --- | --- |
-| Onboarding | Phone sign-in with an SMS code, Sign in with Apple, and a name and email for receipts |
-| Home | Map with nearby vehicles, a "Where to?" bar, **Later** scheduling, saved and recent places, suggestions, the airport flat-rate promo, and a banner while a ride is in progress |
-| Booking | Pickup and drop-off search for DFW locations, a rider count, choice of black SUV (Suburban or Escalade) with ETA and drop-off time, prices including flat rates, a fare breakdown, flight number for airport trips, payment picker and promo codes |
-| Reserve | Schedule a ride ahead by day and time (needs 1 hour's notice) and get a confirmation screen |
-| Hourly & events | Suburban or Escalade, an hours stepper that enforces the 4-hour minimum, passengers, occasion, notes, and a quote that includes the 20% gratuity |
-| Live trip | Finding a chauffeur, chauffeur on the way (moving car on the map, ETA, ride PIN, plate, rating), arrived, on trip (route progress), then complete |
-| In trip | Message the chauffeur (with quick replies), call, share the trip, safety toolkit, and cancel with a confirmation |
-| After the trip | Star rating, compliment tags, tip presets or a custom tip, a receipt, emailing the receipt, and booking the same ride again |
-| Activity | Past and upcoming rides, trip details and receipts, and cancelling a reservation |
-| Account | Profile, saved places, wallet (cards, Apple Pay, business account, promos, credit), safety (911, trusted contacts, share trip), help (call, WhatsApp, email, FAQ, legal) |
+| Rider | Home, booking (ride options, hourly, schedule), payment, live trip, chat with the chauffeur, rate & tip, activity/receipts, wallet & promos, saved places, safety, help |
+| Chauffeur (`src/app/driver`) | **Rides**: online switch, GPS reporting while online, current ride and upcoming assigned rides. **Ride screen**: Apple Maps navigation, call or message the rider, PIN check, status buttons, decline. **Earnings**, **Messages** (dispatch line + rider chats), **Account** |
+| Ops / admin (`src/app/ops`) | **Dispatch** board: live map, counts, tabs for Needs chauffeur / Active / Scheduled / Done. **Ride**: full details, rider phone, PIN, payment status and refund flags, assign/reassign/unassign, cancel, rider↔chauffeur chat, activity log. **Chauffeurs**: online / available / on a ride. **Messages**: chat with any chauffeur |
 
-## Pricing (`src/lib/pricing.ts`)
+Screenshots: `docs/screenshots/roles/` and `docs/gallery-4-rider-pay.png`, `gallery-5-ops.png`, `gallery-6-chauffeur.png`.
+
+## Pricing (`backend/src/pricing.ts`, server-side)
 
 These come from **fast-ride.com/rates**:
 - Flat Premium SUV rates: Downtown Dallas ↔ DFW $165, Downtown Dallas → Love Field $95, Frisco → DFW $195, Frisco → Love Field $195
@@ -31,30 +35,45 @@ These come from **fast-ride.com/rates**:
 These are **assumptions in the app**. The website doesn't publish them, so Fast-Ride should confirm or change them:
 - Distance pricing for trips without a flat rate: $55 base plus $5.25 per mile for the Premium SUV, with the $125 minimum. I tuned this to land near the published airport rates.
 - Transfer price multiplier: Escalade ×1.34 (the ratio of the hourly rates)
-- `peakMultiplier` (default 1) for surge pricing
 - Test promo codes `WELCOME10` and `DFW15`
 
-## What's simulated
-
-There is no Fast-Ride backend yet, so `src/lib/store.tsx` stands in for these:
-- **Dispatch**: matching a chauffeur, the drive to pickup, and the trip itself are driven by a timer. The chauffeurs are sample profiles.
-- **Auth**: any 4-digit code is accepted.
-- **Payments**: cards are stored in local state only. Production needs a processor such as Stripe with Apple Pay.
-- **Routing**: routes are drawn as curves and road distance is estimated (straight line × 1.28). Production should use MapKit directions or Google Directions.
-- The data persists on the device with AsyncStorage.
-
-Calls, WhatsApp and email go to Fast-Ride's real contact details (469-996-0411, reservation@fast-ride.com).
-
-## Running
+## Running locally
 
 ```bash
+# 1. Backend (demo data, test payments, code 000000 accepted)
+cd backend && npm install && npm run seed && npm run dev     # http://localhost:4000
+
+# 2. App
 npm install
-npx expo run:ios        # development build in the iOS Simulator (needs macOS and Xcode)
-# or, with no Mac:
-npx eas-cli@latest build -p ios --profile development
-npx expo start --web    # browser preview (the map is a drawn map of DFW instead of Apple Maps)
+npx expo start --web                 # browser preview
+npx expo run:ios                     # iOS Simulator (needs macOS + Xcode)
+npx eas-cli@latest build -p ios --profile development   # or build in the cloud
 ```
 
-On iOS the map uses Apple Maps through `react-native-maps` (`src/components/map/RideMap.tsx`). The web preview uses a drawn map of Dallas–Fort Worth (`RideMap.web.tsx`).
+On a real phone, point the app at your computer or server: `EXPO_PUBLIC_API_URL=http://<lan-ip>:4000 npx expo start`.
 
-Bundle ID: `com.fastride.rider`. The app icon and splash screen come from the fast-ride.com logo.
+**Demo logins** (dev server, SMS code `000000`):
+
+| Phone | Who |
+| --- | --- |
+| (214) 555-0123 | Jordan Ellis, rider (has a business account) |
+| (214) 555-0100 | Fast-Ride Ops, admin |
+| (214) 555-0199 | Chris Dalton, chauffeur (real: you drive the ride through the app) |
+| (214) 555-0101 / 0102 / 0103 | Marcus, Elena, Dana: simulated chauffeurs that drive themselves once assigned |
+
+On the payment page in test mode any card works, and a card ending in 0002 is declined.
+
+## Keys needed for production
+
+| Key | For |
+| --- | --- |
+| PayAnywhere (North) MID, gateway public key, API app source + credentials | Card and Apple Pay charges |
+| Apple Pay merchant domain file (from North / Apple) | Apple Pay on the payment page |
+| Twilio Verify (account SID, auth token, service SID) | SMS sign-in codes |
+| EAS project ID (`eas init`) | Push notifications |
+| Apple bundle ID | Sign in with Apple token check |
+| Google Maps Platform key (optional) | Real road routes and distances; without it, distance is estimated |
+
+All keys are set in `backend/.env` (see `backend/.env.example`). The app holds no secrets.
+
+Bundle ID: `com.fastride.rider`. Calls, WhatsApp and email go to Fast-Ride's real contact details (469-996-0411, reservation@fast-ride.com).

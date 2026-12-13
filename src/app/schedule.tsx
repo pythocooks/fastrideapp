@@ -3,23 +3,27 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Divider, Header, ListItem } from '../components/ui';
+import { useNow } from '../lib/format';
 import { useDraft } from '../lib/store';
 import { colors, radius, type } from '../lib/theme';
 
 export default function Schedule() {
   const insets = useSafeAreaInsets();
+  const now = useNow(60000);
+  const hour = Math.floor(now / 3600000);
   const { draft, setDraft } = useDraft();
   const days = useMemo(() => {
-    const startOffset = new Date(Date.now() + 75 * 60000).getDate() !== new Date().getDate() ? 1 : 0; // too late for any slot today
-    return Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i + startOffset); return d; });
-  }, []);
-  const isToday = (d: Date) => d.toDateString() === new Date().toDateString();
-  const isTmrw = (d: Date) => d.toDateString() === new Date(Date.now() + 86400000).toDateString();
+    const t0 = hour * 3600000 + 3599999;
+    const startOffset = new Date(t0 + 75 * 60000).getDate() !== new Date(t0).getDate() ? 1 : 0; // too late for any slot today
+    return Array.from({ length: 14 }, (_, i) => { const d = new Date(t0); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i + startOffset); return d; });
+  }, [hour]);
+  const isToday = (d: Date) => d.toDateString() === new Date(now).toDateString();
+  const isTmrw = (d: Date) => d.toDateString() === new Date(now + 86400000).toDateString();
   const init = draft.scheduledAt ? new Date(draft.scheduledAt) : null;
   const [day, setDay] = useState(init ? Math.max(0, days.findIndex((d) => d.toDateString() === init.toDateString())) : 0);
   const [slot, setSlot] = useState<number | null>(init ? init.getHours() * 4 + init.getMinutes() / 15 : null);
 
-  const minSlot = isToday(days[day]) ? Math.ceil((Date.now() + 60 * 60000 - days[day].getTime()) / (15 * 60000)) : 0; // 1 hr lead time
+  const minSlot = isToday(days[day]) ? Math.ceil((now + 60 * 60000 - days[day].getTime()) / (15 * 60000)) : 0; // 1 hr lead time
   const slots = Array.from({ length: 96 }, (_, i) => i).filter((i) => i >= minSlot);
   const label = (i: number) => { const d = new Date(days[day]); d.setMinutes(i * 15); return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
   const when = slot !== null && slot >= minSlot ? days[day].getTime() + slot * 15 * 60000 : null;

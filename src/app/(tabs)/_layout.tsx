@@ -6,10 +6,13 @@ import { colors } from '../../lib/theme';
 
 export default function TabsLayout() {
   const { user, ready } = useStore();
-  if (ready && !user) return <Redirect href="/welcome" />;
-  const icon = (name: React.ComponentProps<typeof Ionicons>['name']) => ({ color, focused }: { color: any; focused: boolean }) => (
-    <Ionicons name={(focused ? name : `${name}-outline`) as any} size={24} color={color} />
-  );
+  if (ready && (!user || !user.name)) return <Redirect href="/welcome" />;
+  if (user?.role === 'driver') return <Redirect href="/driver" />;
+  if (user?.role === 'admin') return <Redirect href="/ops" />;
+  const icon = (name: React.ComponentProps<typeof Ionicons>['name']) =>
+    function TabIcon({ color, focused }: { color: any; focused: boolean }) {
+      return <Ionicons name={(focused ? name : `${name}-outline`) as any} size={24} color={color} />;
+    };
   return (
     <Tabs
       screenOptions={{

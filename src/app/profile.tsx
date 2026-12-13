@@ -7,7 +7,9 @@ import { useStore } from '../lib/store';
 import { colors, radius, type } from '../lib/theme';
 
 export default function Profile() {
-  const { user, updateUser } = useStore();
+  const { user, updateProfile } = useStore();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   return (
@@ -22,7 +24,8 @@ export default function Profile() {
         <Text style={styles.label}>Email</Text>
         <TextInput value={email} onChangeText={setEmail} style={styles.input} keyboardType="email-address" autoCapitalize="none" />
         <Text style={[type.caption, { marginBottom: 20 }]}>Receipts and reservation confirmations are sent to this email.</Text>
-        <Button title="Save" onPress={() => { updateUser({ name: name.trim(), email: email.trim() }); router.back(); }} disabled={name.trim().length < 2} />
+        {error && <Text style={{ color: colors.danger, marginBottom: 10 }}>{error}</Text>}
+        <Button title="Save" loading={busy} onPress={async () => { setBusy(true); try { await updateProfile({ name: name.trim(), email: email.trim() }); router.back(); } catch (e: any) { setError(e.message); setBusy(false); } }} disabled={name.trim().length < 2} />
       </ScrollView>
     </View>
   );

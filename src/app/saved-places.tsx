@@ -1,15 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Divider, Header, ListItem, SectionTitle } from '../components/ui';
-import { PLACES } from '../lib/places';
+import { Place } from '../lib/places';
 import { useStore } from '../lib/store';
 import { colors, type } from '../lib/theme';
 
 export default function SavedPlaces() {
-  const { saved, savePlace, removePlace } = useStore();
+  const { saved, savePlace, removePlace, searchPlaces } = useStore();
   const [showAll, setShowAll] = useState(false);
-  const suggestions = PLACES.filter((p) => !saved.some((s) => s.id === p.id));
+  const [places, setPlaces] = useState<Place[]>([]);
+  useEffect(() => { searchPlaces('').then(setPlaces).catch(() => {}); }, []);
+  const suggestions = places.filter((p) => !saved.some((s) => s.name === p.name));
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Header title="Saved places" />
@@ -29,7 +31,7 @@ export default function SavedPlaces() {
         <Text style={[type.caption, { marginBottom: 4 }]}>Tap a place to save it for one-tap booking.</Text>
         {(showAll ? suggestions : suggestions.slice(0, 6)).map((p) => (
           <View key={p.id}>
-            <ListItem icon="add-circle-outline" title={p.name} subtitle={p.address} onPress={() => savePlace({ ...p, kind: p.kind ?? 'saved' })} />
+            <ListItem icon="add-circle-outline" title={p.name} subtitle={p.address} onPress={() => savePlace({ ...p, kind: 'saved' }).catch(() => {})} />
             <Divider inset={52} />
           </View>
         ))}

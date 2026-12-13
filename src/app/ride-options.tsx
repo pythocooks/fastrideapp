@@ -1,48 +1,68 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import RideMap from '../components/map/RideMap';
 import { Button, IconCircle, shadow } from '../components/ui';
 import { VehicleArt } from '../components/VehicleArt';
-import { fmtDate, fmtTime, paymentIcon } from '../lib/format';
-import { PRICING, TRANSFER_VEHICLES, VehicleId, money, quoteTransfer } from '../lib/pricing';
-import { useDraft, useStore } from '../lib/store';
+import { fmtDate, fmtTime, useNow } from '../lib/format';
+import { LatLng } from '../lib/places';
+import { VehicleId, money } from '../lib/pricing';
+import { Quote, useDraft, useStore } from '../lib/store';
 import { colors, radius, type } from '../lib/theme';
-
 
 export default function RideOptions() {
   const insets = useSafeAreaInsets();
   const { draft, setDraft } = useDraft();
-  const { payments, defaultPaymentId, promo, requestTrip } = useStore();
+  const { quote, requestTrip, openPayment, promo, vehicleById, user } = useStore();
   const [selected, setSelected] = useState<VehicleId>('suburban');
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [result, setResult] = useState<{ key: string; quotes?: Quote[]; error?: string } | null>(null);
+  const [route, setRoute] = useState<LatLng[] | undefined>();
+  const [bookError, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const dropoff = draft.dropoff;
-  const quotes = useMemo(() => (dropoff ? TRANSFER_VEHICLES.map((v) => quoteTransfer(v, draft.pickup, dropoff, promo?.pct ?? 0)) : []), [draft.pickup, dropoff, promo]);
+
+  const now = useNow(60000);
+  const key = dropoff ? [draft.pickup.coord.latitude, draft.pickup.coord.longitude, dropoff.coord.latitude, dropoff.coord.longitude, promo?.code].join() : '';
+  useEffect(() => {
+    if (!dropoff) return;
+    let alive = true;
+    quote(draft.pickup, dropoff)
+      .then((r) => { if (alive) { setResult({ key, quotes: r.quotes }); setRoute(r.route.points); } })
+      .catch((e) => { if (alive) setResult({ key, error: e.message }); });
+    return () => { alive = false; };
+  }, [key]);
+  const quotes = result?.key === key ? result.quotes ?? null : null;
+  const error = bookError ?? (result?.key === key ? result.error ?? null : null);
+
   if (!dropoff) return null;
-  const q = quotes.find((x) => x.vehicle.id === selected)!;
-  const pay = payments.find((p) => p.id === defaultPaymentId) ?? payments[0];
-  const isAirport = dropoff.kind === 'airport' || dropoff.kind === 'fbo' || draft.pickup.kind === 'airport' || draft.pickup.kind === 'fbo';
+  const q = quotes?.find((x) => x.vehicleId === selected) ?? quotes?.[0];
+  const isAirport = [dropoff.kind, draft.pickup.kind].some((k) => k === 'airport' || k === 'fbo');
   const pickupIsAirport = draft.pickup.kind === 'airport' || draft.pickup.kind === 'fbo';
-  const eta = (i: number) => 3 + i * 2;
-  const arrive = (i: number) => (draft.scheduledAt ?? Date.now() + eta(i) * 60000) + q.minutes * 60000;
+  const business = draft.paymentMethod === 'business' && user?.businessAccount;
   const sheetH = 440;
 
-  const confirm = () => {
-    const trip = requestTrip({
-      kind: 'transfer', pickup: draft.pickup, dropoff, vehicleId: selected, total: q.total, lines: q.lines,
-      passengers: draft.passengers, flightNumber: draft.flightNumber || undefined, notes: draft.notes || undefined,
-      paymentId: pay.id, scheduledAt: draft.scheduledAt ?? undefined, miles: q.miles, minutes: q.minutes,
-    });
-    if (trip.scheduledAt) router.replace({ pathname: '/trip/[id]', params: { id: trip.id, booked: '1' } });
-    else router.replace('/trip-live');
+  const confirm = async () => {
+    if (!q) return;
+    setBusy(true); setError(null);
+    try {
+      const { trip, payUrl } = await requestTrip({
+        kind: 'transfer', pickup: draft.pickup, dropoff, vehicleId: q.vehicleId, passengers: draft.passengers,
+        flightNumber: draft.flightNumber || undefined, notes: draft.notes || undefined,
+        paymentMethod: business ? 'business' : 'card', scheduledAt: draft.scheduledAt ?? undefined,
+      });
+      if (trip.scheduledAt) router.replace({ pathname: '/trip/[id]', params: { id: trip.id, booked: '1' } });
+      else router.replace({ pathname: '/trip-live', params: { id: trip.id } });
+      if (payUrl) await openPayment(payUrl, trip.id, 'fare');
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={{ flex: 1 }}>
-        <RideMap pickup={draft.pickup.coord} dropoff={dropoff.coord} topInset={insets.top + 52} />
+        <RideMap pickup={draft.pickup.coord} dropoff={dropoff.coord} route={route} topInset={insets.top + 52} />
         <View style={[styles.top, { top: insets.top + 8 }]}>
           <IconCircle name="arrow-back" bg={colors.white} style={shadow} onPress={() => router.back()} />
           <Pressable style={[styles.routeChip, shadow]} onPress={() => router.push('/search')}>
@@ -57,22 +77,24 @@ export default function RideOptions() {
         <View style={styles.grabber} />
         <View style={styles.sheetHead}>
           <Text style={type.heading}>{draft.scheduledAt ? `Reserve for ${fmtDate(draft.scheduledAt)}, ${fmtTime(draft.scheduledAt)}` : 'Choose a ride'}</Text>
-          <Text style={type.caption}>{q.miles} mi · about {q.minutes} min</Text>
+          <Text style={type.caption}>{q ? `${q.miles} mi · about ${q.minutes} min` : ' '}</Text>
         </View>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8 }}>
-          {quotes.map((x, i) => {
-            const on = x.vehicle.id === selected;
+          {!quotes && !error && <ActivityIndicator style={{ marginTop: 30 }} color={colors.ink} />}
+          {quotes?.map((x) => {
+            const on = x.vehicleId === q?.vehicleId;
+            const v = vehicleById(x.vehicleId);
             return (
-              <Pressable key={x.vehicle.id} onPress={() => (on ? setShowBreakdown((s) => !s) : setSelected(x.vehicle.id))} style={[styles.opt, on && styles.optOn]}>
-                <VehicleArt id={x.vehicle.id} width={78} />
+              <Pressable key={x.vehicleId} onPress={() => (on ? setShowBreakdown((s) => !s) : setSelected(x.vehicleId))} style={[styles.opt, on && styles.optOn]}>
+                <VehicleArt id={x.vehicleId} width={78} />
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={type.heading}>{x.vehicle.name}</Text>
+                    <Text style={type.heading}>{v.name}</Text>
                     <Ionicons name="person" size={12} color={colors.textMuted} />
-                    <Text style={type.caption}>{x.vehicle.seats}</Text>
+                    <Text style={type.caption}>{v.seats}</Text>
                   </View>
-                  <Text style={type.caption}>{draft.scheduledAt ? x.vehicle.model : `${eta(i)} min away · Drop-off ${fmtTime(arrive(i))}`}</Text>
-                  {on && <Text style={[type.caption, { color: colors.text }]}>{x.vehicle.blurb}</Text>}
+                  <Text style={type.caption}>{draft.scheduledAt ? v.model : `Arrive about ${fmtTime(now + (x.minutes + 15) * 60000)}`}</Text>
+                  {on && <Text style={[type.caption, { color: colors.text }]}>{v.blurb}</Text>}
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={styles.price}>{money(x.total)}</Text>
@@ -81,43 +103,37 @@ export default function RideOptions() {
               </Pressable>
             );
           })}
-          {showBreakdown && (
+          {showBreakdown && q && (
             <View style={styles.breakdown}>
               {q.lines.map((l) => (
                 <View key={l.label} style={styles.line}><Text style={type.caption}>{l.label}</Text><Text style={type.caption}>{money(l.amount, true)}</Text></View>
               ))}
-              <View style={styles.line}><Text style={type.bodyStrong}>Estimated total</Text><Text style={type.bodyStrong}>{money(q.total, true)}</Text></View>
-              <Text style={[type.caption, { fontSize: 12, marginTop: 4 }]}>{PRICING.notes} Tip is optional and added after your ride.</Text>
+              <View style={styles.line}><Text style={type.bodyStrong}>Total</Text><Text style={type.bodyStrong}>{money(q.total, true)}</Text></View>
+              <Text style={[type.caption, { fontSize: 12, marginTop: 4 }]}>Tolls, parking, airport fees and other charges may apply. Tip is optional and added after your ride.</Text>
             </View>
           )}
           {isAirport && (
             <View style={styles.flight}>
               <Ionicons name="airplane" size={18} color={colors.text} />
-              <TextInput
-                value={draft.flightNumber}
-                onChangeText={(t) => setDraft({ flightNumber: t.toUpperCase() })}
-                placeholder={pickupIsAirport ? 'Arriving flight # (we track delays)' : 'Flight # (optional)'}
-                placeholderTextColor={colors.textFaint}
-                style={styles.flightInput}
-                autoCapitalize="characters"
-              />
+              <TextInput value={draft.flightNumber} onChangeText={(t) => setDraft({ flightNumber: t.toUpperCase() })} placeholder={pickupIsAirport ? 'Arriving flight # (we track delays)' : 'Flight # (optional)'} placeholderTextColor={colors.textFaint} style={styles.flightInput} autoCapitalize="characters" />
             </View>
           )}
+          {error && <Text style={styles.error}>{error}</Text>}
         </ScrollView>
         <View style={[styles.footer, { paddingBottom: insets.bottom + 10 }]}>
           <View style={styles.payRow}>
             <Pressable style={styles.payBtn} onPress={() => router.push('/payment')}>
-              <Ionicons name={paymentIcon(pay.kind)} size={18} color={colors.text} />
-              <Text style={styles.payText}>{pay.label}{pay.kind === 'card' ? ` ${pay.detail}` : ''}</Text>
+              <Ionicons name={business ? 'briefcase' : 'card'} size={17} color={colors.text} />
+              <Text style={styles.payText}>{business ? 'Business account' : 'Card or Apple Pay'}</Text>
               <Ionicons name="chevron-down" size={14} color={colors.textMuted} />
             </Pressable>
             <Pressable style={styles.payBtn} onPress={() => router.push('/wallet')}>
               <Ionicons name="pricetag" size={16} color={promo ? colors.success : colors.text} />
-              <Text style={[styles.payText, promo && { color: colors.success }]}>{promo ? `${promo.code} applied` : 'Promo'}</Text>
+              <Text style={[styles.payText, promo && { color: colors.success }]}>{promo ? promo.code : 'Promo'}</Text>
             </Pressable>
             <IconCircle name="calendar-outline" size={38} onPress={() => router.push('/schedule')} />
           </View>
-          <Button title={`${draft.scheduledAt ? 'Reserve' : 'Request'} ${q.vehicle.name} · ${money(q.total)}`} onPress={confirm} />
+          <Button title={q ? `${draft.scheduledAt ? 'Reserve' : 'Request'} ${vehicleById(q.vehicleId).name} · ${money(q.total)}` : 'Getting prices…'} onPress={confirm} disabled={!q} loading={busy} />
         </View>
       </View>
     </View>
@@ -139,6 +155,7 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
   flight: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: radius.md, paddingHorizontal: 12, marginHorizontal: 4, marginTop: 4, height: 46, gap: 10 },
   flightInput: { flex: 1, fontSize: 15, color: colors.text, height: '100%' },
+  error: { color: colors.danger, fontWeight: '600', margin: 8 },
   footer: { paddingHorizontal: 16, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   payRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   payBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 12, height: 38 },

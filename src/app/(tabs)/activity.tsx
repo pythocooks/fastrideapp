@@ -5,18 +5,19 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pill } from '../../components/ui';
 import { VehicleArt } from '../../components/VehicleArt';
-import { money, vehicleById } from '../../lib/pricing';
+import { money } from '../../lib/pricing';
 import { Trip, useStore } from '../../lib/store';
 import { colors, radius, type } from '../../lib/theme';
-import { fmtDate, fmtTime } from '../../lib/format';
+import { fmtDate, fmtTime, useNow } from '../../lib/format';
 
 
 export default function Activity() {
   const insets = useSafeAreaInsets();
-  const { trips } = useStore();
+  const { tripList } = useStore();
   const [tab, setTab] = useState<'past' | 'upcoming'>('past');
-  const upcoming = trips.filter((t) => t.status === 'scheduled');
-  const past = trips.filter((t) => t.status === 'completed' || t.status === 'canceled');
+  const now = useNow(60000);
+  const upcoming = tripList.filter((t) => ['pending', 'assigned'].includes(t.status) && t.scheduledAt && t.scheduledAt > now).reverse();
+  const past = tripList.filter((t) => t.status === 'completed' || t.status === 'canceled').sort((a, b) => (b.scheduledAt ?? b.createdAt) - (a.scheduledAt ?? a.createdAt));
   const list = tab === 'past' ? past : upcoming;
 
   return (
@@ -39,6 +40,7 @@ export default function Activity() {
 }
 
 function TripRow({ t }: { t: Trip }) {
+  const { vehicleById } = useStore();
   const v = vehicleById(t.vehicleId);
   const when = t.scheduledAt ?? t.createdAt;
   return (
@@ -48,7 +50,7 @@ function TripRow({ t }: { t: Trip }) {
         <Text style={type.bodyStrong} numberOfLines={1}>{t.kind === 'hourly' ? `${t.hours} hr ${v.name}` : t.dropoff?.name}</Text>
         <Text style={type.caption}>{fmtDate(when)} · {fmtTime(when)}</Text>
         <Text style={[type.caption, t.status === 'canceled' && { color: colors.danger }]}>
-          {t.status === 'canceled' ? 'Canceled' : t.status === 'scheduled' ? 'Reserved' : money(t.total + (t.tip ?? 0), true)}
+          {t.status === 'canceled' ? 'Canceled' : t.status === 'pending' ? 'Reserved · assigning chauffeur' : t.status === 'assigned' ? `Reserved · ${t.driver?.name ?? ''}` : money(t.total + (t.tip ?? 0), true)}
         </Text>
       </View>
       <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />
